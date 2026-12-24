@@ -1,0 +1,11 @@
+{
+  "name": "desk-buddy",
+  "version": "0.3.0",
+  "description": "A little pixel Claude above your message box that acts out what Claude is doing, with live bars for your 5-hour limit, context and weekly limit",
+  "author": { "name": "Sam", "url": "https://github.com/Subhajit936" },
+  "homepage": "https://github.com/Subhajit936/desk-buddy",
+  "repository": "https://github.com/Subhajit936/desk-buddy",
+  "license": "MIT",
+  "keywords": ["mascot", "pet", "usage", "rate-limit", "context", "desktop"],
+  "types": "./types/index.d.ts"
+}

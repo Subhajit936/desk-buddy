@@ -1,0 +1,6 @@
+{
+  "name": "desk-buddy-marketplace",
+  "description": "Desk Buddy, a little pixel Claude for the Claude desktop app",
+  "owner": { "name": "Sam" },
+  "plugins": [{ "name": "desk-buddy", "source": "./", "description": "A little pixel Claude that acts out what Claude is doing, with live usage bars" }]
+}
