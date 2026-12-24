@@ -134,6 +134,6 @@ Ideas and pull requests are welcome.
 
 ## License
 
-[MIT](LICENSE). A fan-made project, not affiliated with or endorsed by Anthropic. The pictures above were recorded from the mod's own drawing code with sample usage numbers.
+[MIT](LICENSE). A fan-made project, not affiliated with or endorsed by Anthropic. The VS Code and browser pictures are screenshots; the others were recorded from the mod's own drawing code with sample usage numbers.
 
 Prepared by Sam
