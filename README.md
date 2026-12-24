@@ -36,12 +36,17 @@ The thirteenth is waiting for you: he strolls about, waves, hops and sits down. 
 
 He dresses for wherever he is: sunglasses on the beach, a diving mask under the sea, a captain's cap and a boat, a hat and backpack in the mountains, a head wrap and a camel in the desert, a scarf and ski goggles in the snow, a parka at the North Pole and a penguin hat at the South Pole. Umbrellas come out when it rains. The outfit stays on while he works.
 
-Each place has its own morning, day, evening and night, about ten minutes each, with rain and storms now and then.
+The first time you see him, he asks where he should live. Click a place to try it, then press **Stay here**, or **Keep changing** to visit all nine, an hour each. Until you answer, he keeps changing.
+
+![The question above the message box: nine places to click, with the North Pole and then the desert shown live, and the buttons Stay here and Keep changing](docs/choose.png)
+
+Each place has its own morning, day, evening and night, fifteen minutes each, with rain and storms now and then.
 
 | Type | To |
 |---|---|
+| `/desk-buddy choose` | Pick by clicking again |
 | `/desk-buddy place beach` | Go somewhere: `meadow`, `beach`, `sea`, `open` (open sea), `mountains`, `desert`, `snowy`, `north`, `south` |
-| `/desk-buddy place mix` | Visit all nine in turn, twenty minutes each |
+| `/desk-buddy place mix` | Visit all nine in turn, an hour each |
 | `/desk-buddy place off` | Have just him, with no scenery |
 | `/desk-buddy time clock` | Follow the time on your computer. Or keep it at `morning`, `day`, `evening` or `night`; `own` goes back to the place's own day |
 | `/desk-buddy weather rain` | Keep one kind of weather: `clear`, `rain` or `storm`; `auto` lets it change |

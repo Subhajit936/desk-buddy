@@ -32,7 +32,7 @@ About five minutes, in the Claude desktop app's Code tab. None of it uses any Cl
 
 | # | Do this | You should see |
 |---|---|---|
-| 1 | Look above the message box | Him in the meadow, scenery behind him, bars on the right |
+| 1 | Look above the message box | "Where should I live?" with nine places. Click a few: each shows at once. Then press **Stay here** |
 | 2 | Type `/desk-buddy place north time night here` | The new scene sweeps in from the left, and he gets his parka as it passes him |
 | 3 | Drag him, throw him, then leave him alone | The parka stays on, and he walks back to his spot |
 | 4 | Type `/desk-buddy place desert time day here` | He walks to the camel and hops on |

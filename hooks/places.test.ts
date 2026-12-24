@@ -111,7 +111,7 @@ test('knows the hour, the weather and the place from the clock alone', () => {
   const seen = new Set<string>()
   let last = ''
   for (let slot = 0; slot < 27; slot += 1) {
-    const place = lookAt({ ...FIRST, place: 'mix' }, slot * 20 * 60_000 + 5)?.place ?? ''
+    const place = lookAt({ ...FIRST, place: 'mix' }, slot * 3600_000 + 5)?.place ?? ''
     expect(place === last).toBe(false)
     last = place
     seen.add(place)

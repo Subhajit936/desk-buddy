@@ -1,16 +1,17 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Buddy, Outlook, Reel, Usage } from '../types'
+import type { Buddy, Choice, Outlook, Reel, Usage } from '../types'
 import { isStale, shoot } from './film'
 import type { Film } from './film'
 import { meters, tone } from './meters'
 import { ALT, SCENES } from './scenes'
 import type { Scene } from './scenes'
-import { FIRST, describe, isChoice, lookAt, readChoice } from './when'
+import { FIRST, NAMES, TITLES, describe, isChoice, lookAt, readChoice, sample } from './when'
 
 const buddy = atom({ plugin: 'desk-buddy', key: 'buddy' } as const, { scene: 'idle', isWinter: false, stamp: 0, helpers: 0 })
-const outlook = atom({ plugin: 'desk-buddy', key: 'outlook' } as const, { everywhere: FIRST, here: null, old: null })
+const outlook = atom({ plugin: 'desk-buddy', key: 'outlook' } as const, { everywhere: FIRST, here: null, old: null, isChoosing: false, trying: null })
+const current = (o: Outlook): Choice => o.trying ?? o.here ?? o.everywhere
 
 const NONE: Usage = { now: 0, limits: [], tokens: null, window: null, limitTokens: null, compactAt: null }
 const reel = atom({ plugin: 'desk-buddy', key: 'reel' } as const, { act: null, actStamp: 0, turns: 0 })
@@ -111,21 +112,64 @@ const turners = new Map<string, Timer>()
 
 const ask = ($: EngineInterface, act: 'pet' | 'feed') => update($, reel, (old): Reel => ({ ...old, act, actStamp: old.actStamp + 1 }))
 
+// The choice kept from before. Someone who never made one is asked, once.
+const recall = async ($: EngineInterface) => {
+  let isAsked = true
+  const kept = await $.store.get('outlook').catch(() => { isAsked = false })
+  if (isChoice(kept)) await update($, outlook, (old): Outlook => ({ ...old, everywhere: kept, isChoosing: false, trying: null }))
+  else if (isAsked) await update($, outlook, (old): Outlook => ({ ...old, isChoosing: true }))
+}
+// Answered in another window: no need to ask here as well.
+const settled = async ($: EngineInterface) => {
+  const { isChoosing, trying } = await read($, outlook)
+  if (isChoosing && trying === null && isChoice(await $.store.get('outlook'))) await recall($)
+}
+
+const attempt = async ($: EngineInterface, place: string) => {
+  const until = await $.clock.now()
+  await update($, outlook, (old): Outlook => ({ ...old, trying: sample(place), old: { choice: current(old), until } }))
+}
+const choose = async ($: EngineInterface, place: string) => {
+  const until = await $.clock.now()
+  const choice: Choice = { ...FIRST, place }
+  await update($, outlook, (old): Outlook => ({ everywhere: choice, here: null, old: { choice: current(old), until }, isChoosing: false, trying: null }))
+  await $.store.set('outlook', choice)
+  Promise.resolve($.ui.toast(`${place === 'mix' ? 'A new place every hour.' : `${TITLES[place]} it is.`} Change it any time: /desk-buddy choose`)).catch(() => {})
+}
+
+// The first-time question: a click on a place shows it at once, and nothing is
+// kept until he is told to stay there or to keep changing.
+const picker = ($: EngineInterface, { Box, Button, Text }: Pick<ReturnType<EngineInterface['ui']['resolve']>, 'Box' | 'Button' | 'Text'>, seen: Outlook) => {
+  const place = seen.trying?.place ?? null
+  return (
+    <Box key="picker" width="100%" flexDirection="column" gap={0.4} paddingBottom={0.4}>
+      <Text wrap="wrap">{place === null ? 'Where should I live? Click a place to try it.' : `${TITLES[place]}. Stay here, or keep changing through all nine?`}</Text>
+      <Box width="100%" flexWrap="wrap" alignItems="center" columnGap={0.75} rowGap={0.3}>
+        {NAMES.map(name => <Button key={`try-${name}`} label={name === place ? `\u2713 ${TITLES[name]}` : TITLES[name] ?? name} plain dimColor={name !== place} onPress={async () => { await attempt($, name) }} />)}
+      </Box>
+      <Box width="100%" flexWrap="wrap" alignItems="center" columnGap={0.75} rowGap={0.3}>
+        {place !== null && <Button key="stay" label="Stay here" onPress={async () => { await choose($, place) }} />}
+        <Button key="mix" label="Keep changing, a new place every hour" onPress={async () => { await choose($, 'mix') }} />
+      </Box>
+    </Box>
+  )
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'desk-buddy',
-      description: 'Choose his place, time and weather (place beach, place mix, place off, time night, weather rain), or preview an action',
+      description: 'Choose where he lives (choose), set his place, time and weather (place beach, place mix, place off, time night, weather rain), or preview an action',
     })
     helping.clear()
-    const kept = await $.store.get('outlook').catch(() => undefined)
-    if (isChoice(kept)) await update($, outlook, (old): Outlook => ({ ...old, everywhere: kept }))
+    await recall($)
     if (!isTurn) await show($, 'idle', true)
     measure($, true).catch(() => {})
     // Keeps "resets in" honest while nothing else is happening.
     $.clock.every(60_000, () => {
       measure($, false).catch(() => {})
       count($, null, false).catch(() => {})
+      settled($).catch(() => {})
     })
     return next(e)
   })
@@ -138,17 +182,21 @@ export const register: Register = on => {
   on('command.run', { command: 'desk-buddy' }, async ($, e) => {
     const word = e.args.trim().toLowerCase()
     const seen = await read($, outlook)
-    const now = seen.here ?? seen.everywhere
+    const now = current(seen)
+    if (word === 'choose') {
+      await update($, outlook, (old): Outlook => ({ ...old, isChoosing: true, trying: null }))
+      return { text: 'Click a place above the message box to try it.', isTextDisplayOnly: true }
+    }
     const said = readChoice(word, now)
     if (said !== null) {
       if ('problem' in said) return { text: said.problem, isTextDisplayOnly: true }
       const { choice, isHere } = said
       const until = await $.clock.now()
-      await update($, outlook, (old): Outlook => ({ everywhere: isHere ? old.everywhere : choice, here: isHere ? choice : null, old: { choice: now, until } }))
+      await update($, outlook, (old): Outlook => ({ everywhere: isHere ? old.everywhere : choice, here: isHere ? choice : null, old: { choice: now, until }, isChoosing: false, trying: null }))
       if (!isHere) await $.store.set('outlook', choice)
       return { text: `${describe(choice)}${isHere ? ' In this chat only.' : ''}`, isTextDisplayOnly: true }
     }
-    if (!isScene(word)) return { text: `${describe(now)}\nPlaces: /desk-buddy place meadow, beach, sea, open, mountains, desert, snowy, north, south, mix or off.\nTime: /desk-buddy time morning, day, evening, night, own or clock.\nWeather: /desk-buddy weather clear, rain, storm or auto.\nAdd "here" for this chat only. Actions: ${SCENES.join(', ')}.`, isTextDisplayOnly: true }
+    if (!isScene(word)) return { text: `${describe(now)}\nPick by clicking: /desk-buddy choose.\nPlaces: /desk-buddy place meadow, beach, sea, open, mountains, desert, snowy, north, south, mix or off.\nTime: /desk-buddy time morning, day, evening, night, own or clock.\nWeather: /desk-buddy weather clear, rain, storm or auto.\nAdd "here" for this chat only. Actions: ${SCENES.join(', ')}.`, isTextDisplayOnly: true }
     await show($, word, true)
     if (!isTurn) settle($)
     return { text: ALT[word], isTextDisplayOnly: true }
@@ -188,49 +236,52 @@ export const register: Register = on => {
     if (e.surface === 'terminal' || e.props.hasSurvey) return next(e)
     const { scene, isWinter, stamp, helpers } = await read($, buddy)
     const seen = await read($, outlook)
-    const choice = seen.here ?? seen.everywhere
+    const choice = current(seen)
     const now = isScene(scene) ? scene : 'idle'
     // A browser tab on a cloud session calls itself the desktop, and cannot fetch
     // the live drawing: it gets clips as well.
     const isCloud = (await $.env.get('CLAUDE_CODE_REMOTE').catch(() => undefined)) === 'true'
     if (e.surface === 'desktop' && !isCloud) {
-      const { Box, Client, Text } = $.ui.resolve(e)
+      const { Box, Button, Client, Text } = $.ui.resolve(e)
       const list = meters(await read($, usage))
       // A narrow pane has room for the numbers alone.
       const isNarrow = e.props.bodyColumns < 84
       const strips = stripsFor(e.props.bodyColumns)
       return (
-        <Box mono width="100%" height={ROWS}>
-          <Box width={list.length > 0 ? (isNarrow ? '80%' : '82%') : '100%'} height={ROWS}>
-            {(choice.place !== 'off' || (seen.old !== null && seen.old.choice.place !== 'off')) && Array.from({ length: strips }, (_, strip) => (
-              <Box key={`land-${strip}-${strips}`} position="absolute" top={0} left={0} width="100%" height={ROWS}>
-                <Client key={`scenery-${strip}-${strips}`} module="./scenery.tsx" width="100%" height={ROWS} props={{ strip, strips, choice, old: seen.old, isBusy: now !== 'idle', ratio: RATIO }} />
-              </Box>
-            ))}
-            <Client key="pet" module="./pet.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, isWinter, ratio: RATIO, helpers, choice, old: seen.old }} />
-            {list.map(m => (
-              <Box position="absolute" top={0.15} right={0.5} display="none" hover={{ scope: `meter-${m.id}`, display: 'flex' }} flexDirection="column" paddingX={1.2} paddingY={0.3} backgroundColor="#33312E">
-                {m.lines.map((line, i) => (
-                  <Text size="caption" wrap="clip" tabular weight={i === 0 ? 'semibold' : 'regular'} color={i === 0 ? '#FFFFFF' : '#D8D4CC'}>{line}</Text>
-                ))}
-              </Box>
-            ))}
-          </Box>
-          {list.length > 0 && (
-            <Box width={isNarrow ? '20%' : '18%'} height={ROWS} paddingLeft={isNarrow ? 0.5 : 1.5} flexDirection="column" justifyContent="center" gap={0.25}>
+        <Box width="100%" flexDirection="column">
+          {seen.isChoosing && picker($, { Box, Button, Text }, seen)}
+          <Box mono width="100%" height={ROWS}>
+            <Box width={list.length > 0 ? (isNarrow ? '80%' : '82%') : '100%'} height={ROWS}>
+              {(choice.place !== 'off' || (seen.old !== null && seen.old.choice.place !== 'off')) && Array.from({ length: strips }, (_, strip) => (
+                <Box key={`land-${strip}-${strips}`} position="absolute" top={0} left={0} width="100%" height={ROWS}>
+                  <Client key={`scenery-${strip}-${strips}`} module="./scenery.tsx" width="100%" height={ROWS} props={{ strip, strips, choice, old: seen.old, isBusy: now !== 'idle', ratio: RATIO }} />
+                </Box>
+              ))}
+              <Client key="pet" module="./pet.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, isWinter, ratio: RATIO, helpers, choice, old: seen.old }} />
               {list.map(m => (
-                <Box key={`meter-${m.id}`} hover={{ scope: `meter-${m.id}` }} width="100%" alignItems="center" gap={0.75}>
-                  <Box width={isNarrow ? 3.2 : 4} flexShrink={0}><Text size="caption" dimColor wrap="clip">{isNarrow && m.label === 'Week' ? 'Wk' : m.label}</Text></Box>
-                  {!isNarrow && (
-                    <Box flexGrow={1} height={0.25} backgroundColor="promptBorder">
-                      <Box width={`${Math.round(Math.max(0, Math.min(100, m.percent ?? 0)))}%`} height={0.25} backgroundColor={tone(m.percent ?? 0)} />
-                    </Box>
-                  )}
-                  <Box width={4.5} flexShrink={0} justifyContent="flex-end"><Text size="caption" tabular wrap="clip" color={m.percent !== null && m.percent >= 90 ? tone(m.percent) : undefined}>{m.percent === null ? '--' : `${Math.round(m.percent)}%`}</Text></Box>
+                <Box position="absolute" top={0.15} right={0.5} display="none" hover={{ scope: `meter-${m.id}`, display: 'flex' }} flexDirection="column" paddingX={1.2} paddingY={0.3} backgroundColor="#33312E">
+                  {m.lines.map((line, i) => (
+                    <Text size="caption" wrap="clip" tabular weight={i === 0 ? 'semibold' : 'regular'} color={i === 0 ? '#FFFFFF' : '#D8D4CC'}>{line}</Text>
+                  ))}
                 </Box>
               ))}
             </Box>
-          )}
+            {list.length > 0 && (
+              <Box width={isNarrow ? '20%' : '18%'} height={ROWS} paddingLeft={isNarrow ? 0.5 : 1.5} flexDirection="column" justifyContent="center" gap={0.25}>
+                {list.map(m => (
+                  <Box key={`meter-${m.id}`} hover={{ scope: `meter-${m.id}` }} width="100%" alignItems="center" gap={0.75}>
+                    <Box width={isNarrow ? 3.2 : 4} flexShrink={0}><Text size="caption" dimColor wrap="clip">{isNarrow && m.label === 'Week' ? 'Wk' : m.label}</Text></Box>
+                    {!isNarrow && (
+                      <Box flexGrow={1} height={0.25} backgroundColor="promptBorder">
+                        <Box width={`${Math.round(Math.max(0, Math.min(100, m.percent ?? 0)))}%`} height={0.25} backgroundColor={tone(m.percent ?? 0)} />
+                      </Box>
+                    )}
+                    <Box width={4.5} flexShrink={0} justifyContent="flex-end"><Text size="caption" tabular wrap="clip" color={m.percent !== null && m.percent >= 90 ? tone(m.percent) : undefined}>{m.percent === null ? '--' : `${Math.round(m.percent)}%`}</Text></Box>
+                  </Box>
+                ))}
+              </Box>
+            )}
+          </Box>
         </Box>
       )
     }
@@ -266,6 +317,7 @@ const isEditor = e.surface === 'vscode'
     if (isSlim)
       return (
         <Box width="100%" flexDirection="column" gap={0.3}>
+          {seen.isChoosing && picker($, { Box, Button, Text }, seen)}
           <Box width="100%">{stage}</Box>
           <Box width="100%" flexWrap="wrap" alignItems="center" columnGap={1.2} rowGap={0.2}>
             {list.map(m => <Box key={`meter-${m.id}`} flexWrap="nowrap" gap={0.5}><Text dimColor wrap="clip">{label(m.label)}</Text>{figure(m.percent)}</Box>)}
@@ -274,21 +326,24 @@ const isEditor = e.surface === 'vscode'
         </Box>
       )
     return (
-      <Box width="100%" flexDirection="row" flexWrap="nowrap" alignItems="flex-end">
-        <Box width={`${Math.round(part * 100)}%`} flexShrink={0}>{stage}</Box>
-        <Box flexGrow={1} flexDirection="column" paddingLeft={1.5} gap={0.2}>
-          {list.map(m => (
-            <Box key={`meter-${m.id}`} width="100%" flexWrap="nowrap" alignItems="center" gap={0.75}>
-              <Box width={isNarrow ? 3.4 : 4.6} flexShrink={0}><Text dimColor wrap="clip">{label(m.label)}</Text></Box>
-              {!isNarrow && (
-                <Box flexGrow={1} height={0.25} backgroundColor="promptBorder">
-                  <Box width={`${Math.round(Math.max(0, Math.min(100, m.percent ?? 0)))}%`} height={0.25} backgroundColor={tone(m.percent ?? 0)} />
-                </Box>
-              )}
-              <Box width={4.6} flexShrink={0} justifyContent="flex-end">{figure(m.percent)}</Box>
-            </Box>
-          ))}
-          <Box flexWrap="nowrap" gap={0.75}>{buttons}</Box>
+      <Box width="100%" flexDirection="column">
+        {seen.isChoosing && picker($, { Box, Button, Text }, seen)}
+        <Box width="100%" flexDirection="row" flexWrap="nowrap" alignItems="flex-end">
+          <Box width={`${Math.round(part * 100)}%`} flexShrink={0}>{stage}</Box>
+          <Box flexGrow={1} flexDirection="column" paddingLeft={1.5} gap={0.2}>
+            {list.map(m => (
+              <Box key={`meter-${m.id}`} width="100%" flexWrap="nowrap" alignItems="center" gap={0.75}>
+                <Box width={isNarrow ? 3.4 : 4.6} flexShrink={0}><Text dimColor wrap="clip">{label(m.label)}</Text></Box>
+                {!isNarrow && (
+                  <Box flexGrow={1} height={0.25} backgroundColor="promptBorder">
+                    <Box width={`${Math.round(Math.max(0, Math.min(100, m.percent ?? 0)))}%`} height={0.25} backgroundColor={tone(m.percent ?? 0)} />
+                  </Box>
+                )}
+                <Box width={4.6} flexShrink={0} justifyContent="flex-end">{figure(m.percent)}</Box>
+              </Box>
+            ))}
+            <Box flexWrap="nowrap" gap={0.75}>{buttons}</Box>
+          </Box>
         </Box>
       </Box>
     )

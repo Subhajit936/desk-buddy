@@ -14,11 +14,11 @@ export const WEATHERS = ['clear', 'rain', 'storm'] as const
 // place: a name, 'mix' or 'off'. time: a time of day, 'own' or 'clock'. weather: one of them, or 'auto'.
 export type { Choice }
 export type View = { look: Look; was: Look | null; since: number }
-export const FIRST: Choice = { place: 'meadow', time: 'own', weather: 'auto' }
+export const FIRST: Choice = { place: 'mix', time: 'own', weather: 'auto' }
 
 const MINUTE = 60_000
-const PART = 10 * MINUTE // one time of day
-const STAY = 20 * MINUTE // one place, when mixing
+const PART = 15 * MINUTE // one time of day, so an hour is a whole one
+const STAY = 60 * MINUTE // one place when it keeps changing: all nine take nine hours
 const SPELL = 5 * MINUTE // one kind of weather
 export const SWEEP = 900 // how long one scene takes to sweep over the last
 
@@ -119,9 +119,12 @@ export const isChoice = (v: unknown): v is Choice => {
   const c = v as Partial<Choice> | null | undefined
   return typeof c === 'object' && c !== null && (['place', 'time', 'weather'] as const).every(k => (KINDS[k] as readonly string[]).includes(String(c[k])))
 }
+// How a place looks at its best, for trying it out.
+export const sample = (place: string): Choice =>
+  place === 'mix' ? FIRST : { place, time: place === 'north' ? 'night' : 'day', weather: 'clear' }
 export const describe = (c: Choice): string => {
   if (c.place === 'off') return 'No scenery: just him.'
-  const where = c.place === 'mix' ? 'All nine places in turn' : TITLES[c.place]
+  const where = c.place === 'mix' ? 'All nine places in turn, an hour each' : TITLES[c.place]
   const when = c.time === 'own' ? 'its own day' : c.time === 'clock' ? 'your own clock' : c.time
   return `${where}, ${when}, ${c.weather === 'auto' ? 'changing weather' : c.weather === 'clear' ? 'dry' : c.weather}.`
 }

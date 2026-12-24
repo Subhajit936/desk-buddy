@@ -48,7 +48,7 @@ test('ignores a stored choice it cannot read', async ($, on) => {
   setUp(on, { place: 'moon', time: 7 })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount(BAND)
-  expect(((await ui.find({ type: 'Client', key: 'pet' }))?.props.props as Props).choice.place).toBe('meadow')
+  expect(((await ui.find({ type: 'Client', key: 'pet' }))?.props.props as Props).choice.place).toBe('mix')
   await ui.unmount()
 })
 
@@ -107,3 +107,46 @@ for (const place of NAMES)
     }
     await ui.unmount()
   })
+
+for (const surface of ['desktop', 'vscode', 'mobile'] as const)
+  test(`asks once where he should live, on ${surface}`, async ($, on) => {
+    const clock = mock.clock(on, { now: 1_000_000 })
+    const store = setUp(on)
+    on('ui.toast', () => ({ value: undefined }))
+    const start = () => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await start()
+    const ui = await $.ui.mount({ ...BAND, surface })
+    const has = async (key: string) => (await ui.find({ type: 'Button', key })) !== undefined
+    // Nothing to stay in until something has been tried.
+    expect([await has('try-beach'), await has('stay'), await has('mix')]).toEqual([true, false, true])
+    await ui.press({ key: 'try-beach' })
+    await ui.press({ key: 'try-north' })
+    expect(await has('stay')).toBe(true)
+    // Trying keeps nothing.
+    expect(store.has('outlook')).toBe(false)
+    if (surface === 'desktop') expect(((await ui.find({ type: 'Client', key: 'pet' }))?.props.props as Props).choice).toEqual({ place: 'north', time: 'night', weather: 'clear' })
+    await ui.press({ key: 'stay' })
+    expect(store.get('outlook')).toEqual({ place: 'north', time: 'own', weather: 'auto' })
+    expect(await has('try-beach')).toBe(false)
+    await clock.advance(1000)
+    await start()
+    expect(await has('try-beach')).toBe(false)
+    // Asked for again, and this time all of them.
+    await $.command.run({ ...RUN, args: 'choose' })
+    expect(await has('try-beach')).toBe(true)
+    await ui.press({ key: 'mix' })
+    expect((store.get('outlook') as Props['choice']).place).toBe('mix')
+    await ui.unmount()
+  })
+
+test('stops asking once another window has the answer', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  const store = setUp(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  store.set('outlook', { place: 'sea', time: 'own', weather: 'auto' })
+  await clock.advance(61_000)
+  const ui = await $.ui.mount(BAND)
+  expect(await ui.find({ type: 'Button', key: 'mix' })).toBe(undefined)
+  expect(((await ui.find({ type: 'Client', key: 'pet' }))?.props.props as Props).choice.place).toBe('sea')
+  await ui.unmount()
+})
