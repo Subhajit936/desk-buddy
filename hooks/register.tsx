@@ -17,8 +17,9 @@ const usage = atom({ plugin: 'desk-buddy', key: 'usage' } as const, NONE)
 // The app's code cell: its line height over its character width.
 const RATIO = 2.5
 const ROWS = 4
-// About one column of the other apps' own text, in pixels.
+// About one column of each app's own text, in pixels.
 const COLUMN_PX = 9.2
+const APP_COLUMN_PX = 8
 // Long enough to read an action, short enough to keep up with the work.
 const HOLD_MS = 1400
 const PARTY_MS = 6000
@@ -149,7 +150,10 @@ export const register: Register = on => {
     if (e.surface === 'terminal' || e.props.hasSurvey) return next(e)
     const { scene, isWinter, stamp } = await read($, buddy)
     const now = isScene(scene) ? scene : 'idle'
-    if (e.surface === 'desktop') {
+    // A browser tab on a cloud session calls itself the desktop, and cannot fetch
+    // the live drawing: it gets clips as well.
+    const isCloud = (await $.env.get('CLAUDE_CODE_REMOTE').catch(() => undefined)) === 'true'
+    if (e.surface === 'desktop' && !isCloud) {
       const { Box, Client, Text } = $.ui.resolve(e)
       const list = meters(await read($, usage))
       // A narrow pane has room for the numbers alone.
@@ -193,7 +197,7 @@ export const register: Register = on => {
     const isNarrow = columns < 64
     const part = isSlim ? 1 : isNarrow ? 0.74 : 0.8
     // In steps, so dragging the edge of the window does not start over at every pixel.
-    const W = Math.max(200, Math.min(1100, Math.round((columns * part * COLUMN_PX) / 40) * 40))
+    const W = Math.max(200, Math.min(1100, Math.round((columns * part * (e.surface === 'vscode' ? COLUMN_PX : APP_COLUMN_PX)) / 40) * 40))
     const at = await $.clock.now()
     const want = { scene: now, stamp, isWinter, W, now: at, act, actStamp }
     let film = films.get(e.surface) ?? null
@@ -205,7 +209,8 @@ export const register: Register = on => {
     }
     const label = (text: string) => (isNarrow && text === 'Week' ? 'Wk' : text)
     const figure = (percent: number | null) => <Text wrap="clip" color={percent !== null && percent >= 90 ? tone(percent) : undefined}>{percent === null ? '--' : `${Math.round(percent)}%`}</Text>
-    const stage = <Svg source={film.svg} alt={ALT[now]} />
+    // VS Code plays a picture by itself; the others need to be told it moves.
+    const stage = <Svg source={film.svg} alt={ALT[now]} isInteractive={e.surface !== 'vscode'} />
     const buttons = [
       <Button key="pet" label="Pet" plain dimColor onPress={async () => { await ask($, 'pet') }} />,
       <Button key="feed" label="Feed" plain dimColor onPress={async () => { await ask($, 'feed') }} />,
