@@ -26,6 +26,22 @@ About five minutes. You need VS Code with the Claude Code extension, signed in t
 | 10 | Type `/desk-buddy surf`, then `/desk-buddy run` | He keeps his parka on in both |
 | 11 | Switch between a light and a dark theme | He is easy to see in both |
 
+## Places in the desktop app
+
+About five minutes, in the Claude desktop app's Code tab. None of it uses any Claude usage except step 7.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Look above the message box | Him in the meadow, scenery behind him, bars on the right |
+| 2 | Type `/desk-buddy place north time night here` | The new scene sweeps in from the left, and he gets his parka as it passes him |
+| 3 | Drag him, throw him, then leave him alone | The parka stays on, and he walks back to his spot |
+| 4 | Type `/desk-buddy place desert time day here` | He walks to the camel and hops on |
+| 5 | Type `/desk-buddy write` | He hops off to type, and the camel walks on |
+| 6 | Make the window as wide as it goes, then narrow | No gaps or seams in the scenery, and nothing disappears |
+| 7 | Ask Claude to use two helper agents | Two small Claudes, one for each |
+| 8 | Type `/desk-buddy place mix`, then start a new chat | The new chat shows the same place |
+| 9 | Type `/desk-buddy place off` | Just him, as before |
+
 ## Send back
 
 - Which numbers passed and which failed

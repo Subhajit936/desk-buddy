@@ -55,8 +55,10 @@ const count = async ($: EngineInterface, id: string | null, isBusy: boolean) => 
   if (id !== null && isBusy) helping.set(id, now)
   if (id !== null && !isBusy) helping.delete(id)
   for (const [other, heard] of helping) if (now - heard > QUIET_MS) helping.delete(other)
-  if (helping.size !== before) await update($, buddy, (old): Buddy => ({ ...old, helpers: helping.size }))
+  if (helping.size !== before) await update($, buddy, (old): Buddy => ({ ...old, helpers: crewSize() }))
 }
+// At work there is always at least the one being sent off. A preview has no real number.
+const crewSize = () => (isTurn ? Math.max(1, helping.size) : helping.size)
 
 let shownAt = 0
 let isTurn = false
@@ -67,7 +69,7 @@ const put = async ($: EngineInterface, scene: Scene) => {
   shownAt = await $.clock.now()
   const month = new Date(shownAt).getMonth()
   const isWinter = month === 11 || month === 0
-  await update($, buddy, (): Buddy => ({ scene, isWinter, stamp: shownAt, helpers: helping.size }))
+  await update($, buddy, (): Buddy => ({ scene, isWinter, stamp: shownAt, helpers: crewSize() }))
 }
 
 // The newest action wins, once the one on screen has had its moment.
