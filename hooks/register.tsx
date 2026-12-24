@@ -19,7 +19,7 @@ const RATIO = 2.5
 const ROWS = 4
 // About one column of each app's own text, in pixels.
 const COLUMN_PX = 9.2
-const APP_COLUMN_PX = 8
+const APP_COLUMN_PX = 7.6
 // Long enough to read an action, short enough to keep up with the work.
 const HOLD_MS = 1400
 const PARTY_MS = 6000
@@ -197,7 +197,8 @@ export const register: Register = on => {
     const isNarrow = columns < 64
     const part = isSlim ? 1 : isNarrow ? 0.74 : 0.8
     // In steps, so dragging the edge of the window does not start over at every pixel.
-    const W = Math.max(200, Math.min(1100, Math.round((columns * part * (e.surface === 'vscode' ? COLUMN_PX : APP_COLUMN_PX)) / 40) * 40))
+const isEditor = e.surface === 'vscode'
+    const W = Math.max(200, Math.min(1100, isEditor ? Math.round((columns * part * COLUMN_PX) / 40) * 40 : Math.floor((columns * part * APP_COLUMN_PX) / 20) * 20))
     const at = await $.clock.now()
     const want = { scene: now, stamp, isWinter, W, now: at, act, actStamp }
     let film = films.get(e.surface) ?? null
@@ -209,8 +210,9 @@ export const register: Register = on => {
     }
     const label = (text: string) => (isNarrow && text === 'Week' ? 'Wk' : text)
     const figure = (percent: number | null) => <Text wrap="clip" color={percent !== null && percent >= 90 ? tone(percent) : undefined}>{percent === null ? '--' : `${Math.round(percent)}%`}</Text>
-    // VS Code plays a picture by itself; the others need to be told it moves.
-    const stage = <Svg source={film.svg} alt={ALT[now]} isInteractive={e.surface !== 'vscode'} />
+    // VS Code fits a picture to its room and plays it by itself. The others put a
+    // moving one in a frame of its own, 300 pixels wide unless told otherwise.
+    const stage = isEditor ? <Svg source={film.svg} alt={ALT[now]} /> : <Svg source={film.svg} alt={ALT[now]} isInteractive width={W} height={film.H} />
     const buttons = [
       <Button key="pet" label="Pet" plain dimColor onPress={async () => { await ask($, 'pet') }} />,
       <Button key="feed" label="Feed" plain dimColor onPress={async () => { await ask($, 'feed') }} />,
