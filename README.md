@@ -2,7 +2,7 @@
 
 **A little pixel Claude that lives above your message box, acts out what Claude is doing, and shows how much of your limits you have left.**
 
-For the Code tab of the Claude desktop app. Free, open source, and it sends nothing anywhere.
+For the Claude desktop app, VS Code, and Claude Code in the browser. Free, open source, and it sends nothing anywhere.
 
 ![Desk Buddy acting out Claude's work: waiting, thinking, reading, writing code, running commands, searching, browsing, using apps and finishing](docs/tour.gif)
 
@@ -54,6 +54,25 @@ Bars turn amber at 70% and red at 90%. They show `--` until Claude's first reply
 - **Click an empty spot** and he runs over and waves.
 - **Click the snowman** and his hat pops off.
 
+## Where he works
+
+| Where | What you get |
+|---|---|
+| **Claude desktop app**, Code tab | Everything: live character, usage bars with hover details, mouse play |
+| **VS Code**, Claude Code extension 2.1.299 or later | The same character and movement at 30 frames a second, usage bars, and **Pet** and **Feed** buttons in place of the mouse |
+| **Browser**, cloud sessions at claude.ai/code | The same as VS Code. Add him to your Claude account's plugins first |
+| **Browser**, viewing a session that runs on your own computer | Nothing: the page doesn't draw add-ons there |
+| **Phone app** | Built, not tested yet |
+| **Terminal** | Nothing |
+
+In VS Code:
+
+![Six actions in the VS Code panel: writing, running, surfing, celebrating, asking and being fed](docs/vscode.png)
+
+In a browser cloud session:
+
+![Surfing above the message box in a browser, with usage bars and the Pet and Feed buttons](docs/browser.png)
+
 ## Install
 
 **In the desktop app:** click **+** next to the message box, choose **Plugins**, then **Add marketplace**. Enter `Subhajit936/desk-buddy`, then add the plugin.
@@ -66,30 +85,40 @@ Bars turn amber at 70% and red at 90%. They show `--` until Claude's first reply
 
 Answer `y` to add the marketplace, then choose the user scope.
 
+**In VS Code:** type `/plugins` in the Claude panel, add the marketplace `Subhajit936/desk-buddy`, then install desk-buddy.
+
 **From a shell:**
 
 ```
 claude plugin install desk-buddy --marketplace Subhajit936/desk-buddy
 ```
 
-Then start a new session in the Code tab. If he doesn't show up, update the Claude app and restart it.
+Then start a new session. If he doesn't show up, update the Claude app and restart it.
+
+**Already have him?** Get the new version with:
+
+```
+claude plugin marketplace update desk-buddy-marketplace
+claude plugin update desk-buddy@desk-buddy-marketplace
+```
 
 To see an action whenever you like, type `/desk-buddy surf`, or use: `idle`, `think`, `read`, `write`, `run`, `search`, `crew`, `juggle`, `ask`, `done`, `oops`, `sleep`.
 
 ## Good to know
 
-- **Where it works:** the full version is for the desktop app's Code tab. VS Code and the mobile app get a simpler animated picture with no bars or mouse play. It draws nothing in a terminal.
 - **Privacy:** it makes no web requests. The numbers come from Claude Code itself, on your computer.
 - **Your work:** it only watches which tool is running. It never changes or blocks what Claude does.
 - **Reduced motion:** if your system asks for less motion, he stays still.
-- **Tested with** Claude Code 2.1.357 on Windows.
+- **Tested with** Claude Code 2.1.357 and the VS Code extension 2.1.332 on Windows. Trying it on another setup? [This five-minute checklist](TESTING.md) helps a lot.
 
 ## For developers
 
 | File | What's in it |
 |---|---|
 | `hooks/register.tsx` | Which tool triggers which action, and the usage bars |
-| `hooks/pet.tsx` | Drawing |
+| `hooks/paint.ts` | Draws one moment, for every app |
+| `hooks/pet.tsx` | The live version, for the desktop app |
+| `hooks/film.ts` | Records the same movement as short clips, for VS Code and browsers |
 | `hooks/world.ts` | Movement, physics, scenery and the mouse |
 | `hooks/art.ts` | The pixel art, as plain text |
 | `hooks/meters.ts` | The numbers behind the bars |
