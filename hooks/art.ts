@@ -3,7 +3,7 @@ export type Rect = readonly [x: number, y: number, w: number, h: number, color: 
 
 const INK: Record<string, string> = {
   h: '#55564D', l: '#EAF3FC', s: '#BFD7F0', k: '#111111', o: '#F0885C',
-  y: '#F2C14E', r: '#E5484D', g: '#46A758', b: '#5B8DEF', w: '#DDD6C6', d: '#8B8F98', t: '#8A6248', c: '#3A3D44', p: '#F27EA9',
+  y: '#F2C14E', r: '#E5484D', g: '#46A758', b: '#5B8DEF', w: '#DDD6C6', d: '#8B8F98', t: '#8A6248', c: '#3A3D44', p: '#F27EA9', u: '#C68A4E',
 }
 
 const merge = (rows: readonly string[]): Rect[] => {
@@ -44,5 +44,6 @@ export const ART = {
   book: merge(['bwwwwwbwwwwwb', 'bwddwwbwdddwb', 'bwwwwwbwwwwwb', 'bwdddwbwddwwb', 'bbbbbbbbbbbbb']),
   books: merge(['..rrrrrrrr...', '..rwwwwwwr...', 'gggggggggggg.', 'gwwwwwwwwwwg.', '.bbbbbbbbbbbb', '.bwwwwwwwwwwb']),
   cap: merge(['......w.', '..rrrr..', '.rrrrrr.', 'rrrrrrrr', 'wwwwwwww']),
+  cookie: merge(['.uuuu.', 'uukuuu', 'uuuuku', 'ukuuuu', '.uuuu.']),
 } as const
 export type ArtName = keyof typeof ART

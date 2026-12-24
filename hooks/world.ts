@@ -1,7 +1,7 @@
 // The little world: one character with physics, scenery that grows in and out,
 // and the pointer. Everything is in CSS-like pixels; the drawing converts.
 export type Look = 'open' | 'happy' | 'shut' | 'dizzy'
-export type Bit = { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; color: string; fall: number; art?: 'heart' | 'zed' | 'star' | 'question' }
+export type Bit = { id: number; x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; color: string; fall: number; art?: 'heart' | 'zed' | 'star' | 'question' }
 export type World = {
   t: number; W: number; H: number; scene: string; since: number; isWinter: boolean
   x: number; y: number; vx: number; vy: number; dir: number
@@ -14,6 +14,9 @@ export type World = {
   isFlying: boolean; dizzyUntil: number; callX: number | null; callUntil: number; pokes: number; pokedAt: number; awakeUntil: number
   hatY: number; hatV: number; hatX: number; whim: { kind: 'stroll' | 'wave' | 'hop' | 'look' | 'sit'; until: number; x: number }
   nextBurst: number
+  isCoarse: boolean // fewer specks, for apps that take pictures
+  bitCount: number
+  treat: { x: number; y: number; v: number } | null
 }
 
 export const U = 4 // one art pixel of the character
@@ -25,6 +28,8 @@ const CONFETTI = ['#D97757', '#5B8DEF', '#46A758', '#F2C14E', '#C98BDB', '#F27EA
 export const SCENERY = ['idle', 'think', 'read', 'write', 'run', 'search', 'surf', 'crew', 'juggle', 'ask', 'done', 'oops', 'sleep']
 
 let seed = 7
+export const seedNow = () => seed
+export const reseed = (to: number) => { seed = to }
 export const rand = () => {
   seed = (seed * 16807) % 2147483647
   return seed / 2147483647
@@ -44,6 +49,9 @@ export const create = (W: number, H: number): World => ({
   isFlying: false, dizzyUntil: 0, callX: null, callUntil: 0, pokes: 0, pokedAt: -9, awakeUntil: 0,
   hatY: 0, hatV: 0, hatX: 0, whim: { kind: 'wave', until: 2.4, x: 64 },
   nextBurst: 0,
+  isCoarse: false,
+  bitCount: 0,
+  treat: null,
 })
 
 export const water = (w: World, x: number) => 13 + 5.5 * Math.sin(x / 58 - w.t * 1.9) + 2.5 * Math.sin(x / 21 + w.t * 2.7)
@@ -55,8 +63,9 @@ export const propX = (w: World, i: number, gap: number) => {
 export const GAP: Record<string, number> = { read: 190, run: 210, search: 74, juggle: 120, ask: 130 }
 
 const spray = (w: World, n: number, make: () => Partial<Bit>) => {
-  for (let i = 0; i < n && w.bits.length < 150; i += 1)
-    w.bits.push({ x: 0, y: 0, vx: 0, vy: 0, age: 0, life: 0.8, size: 4, color: '#8B8F98', fall: 0, ...make() })
+  const most = w.isCoarse ? Math.ceil(n * 0.6) : n
+  for (let i = 0; i < most && w.bits.length < 150; i += 1)
+    w.bits.push({ id: (w.bitCount += 1), x: 0, y: 0, vx: 0, vy: 0, age: 0, life: 0.8, size: 4, color: '#8B8F98', fall: 0, ...make() })
 }
 const dust = (w: World, n: number) =>
   spray(w, n, () => ({ x: w.x + BODY_W / 2 + (rand() - 0.5) * 30, y: 2, vx: (rand() - 0.5) * 90 - w.vx * 0.15, vy: 20 + rand() * 40, life: 0.35 + rand() * 0.25, size: 3 + rand() * 3, fall: 80 }))
@@ -217,7 +226,7 @@ export const step = (w: World, dt: number) => {
           lean = clamp((water(w, cx + 14) - water(w, cx - 14)) / 9, -1.2, 1.2)
           armL = -1.1 + lean * 0.6
           armR = -1.1 - lean * 0.6
-          if (rand() < dt * 26)
+          if (rand() < dt * (w.isCoarse ? 12 : 26))
             spray(w, 1, () => ({ x: cx - w.dir * 26, y: water(w, cx) + 2, vx: -w.dir * (30 + rand() * 50), vy: 40 + rand() * 60, life: 0.5, size: 3, color: '#D6ECFA', fall: 260 }))
           break
         }
@@ -313,6 +322,19 @@ export const step = (w: World, dt: number) => {
     if (w.hatY === 0) w.hatV = w.hatV < -70 ? -w.hatV * 0.35 : 0
   }
 
+  if (w.treat !== null) {
+    const { treat } = w
+    treat.v -= 620 * dt
+    treat.y = Math.max(0, treat.y + treat.v * dt)
+    if (treat.y === 0) treat.v = 0
+    if (treat.y < BODY_H && Math.abs(treat.x - mid) < 26) {
+      w.treat = null
+      spray(w, 9, () => ({ x: treat.x, y: 16, vx: (rand() - 0.5) * 120, vy: 30 + rand() * 60, life: 0.6, size: 3, color: '#C68A4E', fall: 260 }))
+      love(w, 3)
+      jump(w, 190)
+    }
+  }
+
   for (const b of w.bits) {
     b.age += dt
     b.vy -= b.fall * dt
@@ -385,4 +407,21 @@ export const pointer = (w: World, type: string, x: number, y: number) => {
     love(w, 2 + w.pokes)
     w.whim = { kind: 'wave', x: w.x, until: w.t + 1.6 }
   }
+}
+
+// The same affection without a mouse, for apps that only pass on button presses.
+export const pat = (w: World) => {
+  w.awakeUntil = w.t + 25
+  jump(w, 215)
+  love(w, 5)
+  w.whim = { kind: 'wave', x: w.x, until: w.t + 1.8 }
+}
+export const feed = (w: World) => {
+  const isRight = w.x + BODY_W / 2 < w.W / 2
+  const x = clamp(w.x + BODY_W / 2 + (isRight ? 110 : -110), 30, w.W - 30)
+  w.treat = { x, y: w.H, v: 0 }
+  w.awakeUntil = w.t + 25
+  w.callX = x
+  w.callUntil = w.t + 2.6
+  w.whim = { kind: 'wave', x: clamp(x - BODY_W / 2, EDGE, w.W - BODY_W - EDGE), until: w.t + 2.6 }
 }

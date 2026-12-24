@@ -84,3 +84,45 @@ test('says only what it knows', () => {
   expect(meters({ ...none, limits: [{ kind: 'five_hour', percent: 99, resetsAt: 5 }] })[0]?.percent).toBe(null)
   expect([short(1_000_000), short(400_000), short(1_250_000), until(8_000_000), until(300_000_000)]).toEqual(['1M', '400k', '1.3M', '2h 13m', '3d 11h'])
 })
+
+const START = { cwd: '/', surface: 'vscode', isInteractive: true } as const
+const RUN = { command: 'desk-buddy', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } } as const
+
+// VS Code and the phone have no live drawing: they get clips, bars and buttons.
+for (const scene of ['think', 'read', 'write', 'run', 'search', 'surf', 'crew', 'juggle', 'ask', 'done', 'oops', 'sleep'])
+  test(`films ${scene}`, async ($, on) => {
+    mock.clock(on, { now: 0 })
+    on('command.register', () => ({ value: { command: 'desk-buddy' } }))
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    await $.session.start(START)
+    const ui = await $.ui.mount({ ...BAND, surface: 'vscode', props: { ...BAND.props, bodyColumns: 0 } })
+    const source = async () => String(((await ui.find({ type: 'Svg' }))?.props as { source?: string } | undefined)?.source ?? '')
+    const before = await source()
+    await $.command.run({ ...RUN, args: scene })
+    const after = await source()
+    expect(after === before).toBe(false)
+    expect(after.length < 131_072).toBe(true)
+    expect(/NaN|undefined|Infinity/.test(after)).toBe(false)
+    await ui.unmount()
+  })
+
+for (const surface of ['vscode', 'mobile'] as const)
+  test(`shows bars and answers buttons on ${surface}`, async ($, on) => {
+    const clock = mock.clock(on, { now: 0 })
+    on('command.register', () => ({ value: { command: 'desk-buddy' } }))
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('session.usage', () => ({ value: FULL as never }))
+    await $.session.start(START)
+    await clock.advance(1)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    const source = async () => String(((await ui.find({ type: 'Svg' }))?.props as { source?: string } | undefined)?.source ?? '')
+    expect((await ui.find({ type: 'Text', text: '42%' }))?.text).toBeDefined()
+    const calm = await source()
+    await ui.press({ key: 'feed' })
+    const fed = await source()
+    expect(fed === calm).toBe(false)
+    // A clip that has run out is followed by the next.
+    await clock.advance(16_000)
+    expect((await source()) === fed).toBe(false)
+    await ui.unmount()
+  })

@@ -1,19 +1,24 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Buddy, Usage } from '../types'
+import type { Buddy, Reel, Usage } from '../types'
+import { isStale, shoot } from './film'
+import type { Film } from './film'
 import { meters, tone } from './meters'
-import { ALT, SCENES, svg } from './scenes'
+import { ALT, SCENES } from './scenes'
 import type { Scene } from './scenes'
 
 const buddy = atom({ plugin: 'desk-buddy', key: 'buddy' } as const, { scene: 'idle', isWinter: false, stamp: 0 })
 
 const NONE: Usage = { now: 0, limits: [], tokens: null, window: null, limitTokens: null, compactAt: null }
+const reel = atom({ plugin: 'desk-buddy', key: 'reel' } as const, { act: null, actStamp: 0, turns: 0 })
 const usage = atom({ plugin: 'desk-buddy', key: 'usage' } as const, NONE)
 
 // The app's code cell: its line height over its character width.
 const RATIO = 2.5
 const ROWS = 4
+// About one column of the other apps' own text, in pixels.
+const COLUMN_PX = 9.2
 // Long enough to read an action, short enough to keep up with the work.
 const HOLD_MS = 1400
 const PARTY_MS = 6000
@@ -78,6 +83,12 @@ const measure = async ($: EngineInterface, withSize: boolean) => {
     compactAt: size === undefined ? old.compactAt : size.isAutoCompactEnabled ? (size.autoCompactThreshold ?? null) : null,
   }))
 }
+
+// One roll of film for each app that takes pictures, as their widths differ.
+const films = new Map<string, Film>()
+const turners = new Map<string, Timer>()
+
+const ask = ($: EngineInterface, act: 'pet' | 'feed') => update($, reel, (old): Reel => ({ ...old, act, actStamp: old.actStamp + 1 }))
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -173,7 +184,60 @@ export const register: Register = on => {
         </Box>
       )
     }
-    const { Svg } = $.ui.resolve(e)
-    return <Svg source={svg(now, isWinter)} alt={ALT[now]} width={360} height={72} />
+    const { Box, Button, Svg, Text } = $.ui.resolve(e)
+    const list = meters(await read($, usage))
+    const { act, actStamp } = await read($, reel)
+    const columns = e.props.bodyColumns > 0 ? e.props.bodyColumns : 60
+    // A slim side bar gets the figures under him, on a line of their own.
+    const isSlim = columns < 46
+    const isNarrow = columns < 64
+    const part = isSlim ? 1 : isNarrow ? 0.74 : 0.8
+    // In steps, so dragging the edge of the window does not start over at every pixel.
+    const W = Math.max(200, Math.min(1100, Math.round((columns * part * COLUMN_PX) / 40) * 40))
+    const at = await $.clock.now()
+    const want = { scene: now, stamp, isWinter, W, now: at, act, actStamp }
+    let film = films.get(e.surface) ?? null
+    if (film === null || isStale(film, want)) {
+      film = shoot(film, want)
+      films.set(e.surface, film)
+      turners.get(e.surface)?.cancel()
+      turners.set(e.surface, $.clock.after(film.lastsMs, () => void update($, reel, (old): Reel => ({ ...old, turns: old.turns + 1 }))))
+    }
+    const label = (text: string) => (isNarrow && text === 'Week' ? 'Wk' : text)
+    const figure = (percent: number | null) => <Text wrap="clip" color={percent !== null && percent >= 90 ? tone(percent) : undefined}>{percent === null ? '--' : `${Math.round(percent)}%`}</Text>
+    const stage = <Svg source={film.svg} alt={ALT[now]} />
+    const buttons = [
+      <Button key="pet" label="Pet" plain dimColor onPress={async () => { await ask($, 'pet') }} />,
+      <Button key="feed" label="Feed" plain dimColor onPress={async () => { await ask($, 'feed') }} />,
+    ]
+    if (isSlim)
+      return (
+        <Box width="100%" flexDirection="column" gap={0.3}>
+          <Box width="100%">{stage}</Box>
+          <Box width="100%" flexWrap="wrap" alignItems="center" columnGap={1.2} rowGap={0.2}>
+            {list.map(m => <Box key={`meter-${m.id}`} flexWrap="nowrap" gap={0.5}><Text dimColor wrap="clip">{label(m.label)}</Text>{figure(m.percent)}</Box>)}
+            {buttons}
+          </Box>
+        </Box>
+      )
+    return (
+      <Box width="100%" flexDirection="row" flexWrap="nowrap" alignItems="flex-end">
+        <Box width={`${Math.round(part * 100)}%`} flexShrink={0}>{stage}</Box>
+        <Box flexGrow={1} flexDirection="column" paddingLeft={1.5} gap={0.2}>
+          {list.map(m => (
+            <Box key={`meter-${m.id}`} width="100%" flexWrap="nowrap" alignItems="center" gap={0.75}>
+              <Box width={isNarrow ? 3.4 : 4.6} flexShrink={0}><Text dimColor wrap="clip">{label(m.label)}</Text></Box>
+              {!isNarrow && (
+                <Box flexGrow={1} height={0.25} backgroundColor="promptBorder">
+                  <Box width={`${Math.round(Math.max(0, Math.min(100, m.percent ?? 0)))}%`} height={0.25} backgroundColor={tone(m.percent ?? 0)} />
+                </Box>
+              )}
+              <Box width={4.6} flexShrink={0} justifyContent="flex-end">{figure(m.percent)}</Box>
+            </Box>
+          ))}
+          <Box flexWrap="nowrap" gap={0.75}>{buttons}</Box>
+        </Box>
+      </Box>
+    )
   })
 }
