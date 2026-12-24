@@ -22,7 +22,9 @@ About five minutes. You need VS Code with the Claude Code extension, signed in t
 | 6 | Press **Feed** | A cookie drops and he runs to eat it |
 | 7 | Type `/desk-buddy surf` | He surfs. This uses no Claude usage |
 | 8 | Make the Claude panel very narrow | The numbers move under him and nothing is cut off |
-| 9 | Switch between a light and a dark theme | He is easy to see in both |
+| 9 | Type `/desk-buddy place north time night here` | The North Pole at night, with him in a parka |
+| 10 | Type `/desk-buddy surf`, then `/desk-buddy run` | He keeps his parka on in both |
+| 11 | Switch between a light and a dark theme | He is easy to see in both |
 
 ## Send back
 

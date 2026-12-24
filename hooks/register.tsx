@@ -1,14 +1,16 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Buddy, Reel, Usage } from '../types'
+import type { Buddy, Outlook, Reel, Usage } from '../types'
 import { isStale, shoot } from './film'
 import type { Film } from './film'
 import { meters, tone } from './meters'
 import { ALT, SCENES } from './scenes'
 import type { Scene } from './scenes'
+import { FIRST, describe, isChoice, lookAt, readChoice } from './when'
 
-const buddy = atom({ plugin: 'desk-buddy', key: 'buddy' } as const, { scene: 'idle', isWinter: false, stamp: 0 })
+const buddy = atom({ plugin: 'desk-buddy', key: 'buddy' } as const, { scene: 'idle', isWinter: false, stamp: 0, helpers: 0 })
+const outlook = atom({ plugin: 'desk-buddy', key: 'outlook' } as const, { everywhere: FIRST, here: null, old: null })
 
 const NONE: Usage = { now: 0, limits: [], tokens: null, window: null, limitTokens: null, compactAt: null }
 const reel = atom({ plugin: 'desk-buddy', key: 'reel' } as const, { act: null, actStamp: 0, turns: 0 })
@@ -40,6 +42,22 @@ export const sceneFor = (tool: string): Scene | null => {
   return name.startsWith('mcp__') ? 'juggle' : 'think'
 }
 
+// How many strips of scenery a window of so many columns needs side by side.
+const stripsFor = (columns: number) => (columns < 80 ? 1 : columns < 170 ? 2 : columns < 250 ? 3 : 4)
+
+// Every helper at work right now, by its own name. Workflow helpers are not on the
+// app's list, but whatever a helper does carries its name.
+const helping = new Map<string, number>()
+const QUIET_MS = 10 * 60 * 1000 // a helper unheard of for so long has gone without a word
+const count = async ($: EngineInterface, id: string | null, isBusy: boolean) => {
+  const now = await $.clock.now()
+  const before = helping.size
+  if (id !== null && isBusy) helping.set(id, now)
+  if (id !== null && !isBusy) helping.delete(id)
+  for (const [other, heard] of helping) if (now - heard > QUIET_MS) helping.delete(other)
+  if (helping.size !== before) await update($, buddy, (old): Buddy => ({ ...old, helpers: helping.size }))
+}
+
 let shownAt = 0
 let isTurn = false
 let wait: Timer | undefined
@@ -49,7 +67,7 @@ const put = async ($: EngineInterface, scene: Scene) => {
   shownAt = await $.clock.now()
   const month = new Date(shownAt).getMonth()
   const isWinter = month === 11 || month === 0
-  await update($, buddy, (): Buddy => ({ scene, isWinter, stamp: shownAt }))
+  await update($, buddy, (): Buddy => ({ scene, isWinter, stamp: shownAt, helpers: helping.size }))
 }
 
 // The newest action wins, once the one on screen has had its moment.
@@ -95,12 +113,18 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'desk-buddy',
-      description: `Preview one of the little Claude's actions: ${SCENES.join(', ')}`,
+      description: 'Choose his place, time and weather (place beach, place mix, place off, time night, weather rain), or preview an action',
     })
+    helping.clear()
+    const kept = await $.store.get('outlook').catch(() => undefined)
+    if (isChoice(kept)) await update($, outlook, (old): Outlook => ({ ...old, everywhere: kept }))
     if (!isTurn) await show($, 'idle', true)
     measure($, true).catch(() => {})
     // Keeps "resets in" honest while nothing else is happening.
-    $.clock.every(60_000, () => void measure($, false).catch(() => {}))
+    $.clock.every(60_000, () => {
+      measure($, false).catch(() => {})
+      count($, null, false).catch(() => {})
+    })
     return next(e)
   })
 
@@ -111,7 +135,18 @@ export const register: Register = on => {
 
   on('command.run', { command: 'desk-buddy' }, async ($, e) => {
     const word = e.args.trim().toLowerCase()
-    if (!isScene(word)) return { text: `Try /desk-buddy with one of: ${SCENES.join(', ')}`, isTextDisplayOnly: true }
+    const seen = await read($, outlook)
+    const now = seen.here ?? seen.everywhere
+    const said = readChoice(word, now)
+    if (said !== null) {
+      if ('problem' in said) return { text: said.problem, isTextDisplayOnly: true }
+      const { choice, isHere } = said
+      const until = await $.clock.now()
+      await update($, outlook, (old): Outlook => ({ everywhere: isHere ? old.everywhere : choice, here: isHere ? choice : null, old: { choice: now, until } }))
+      if (!isHere) await $.store.set('outlook', choice)
+      return { text: `${describe(choice)}${isHere ? ' In this chat only.' : ''}`, isTextDisplayOnly: true }
+    }
+    if (!isScene(word)) return { text: `${describe(now)}\nPlaces: /desk-buddy place meadow, beach, sea, open, mountains, desert, snowy, north, south, mix or off.\nTime: /desk-buddy time morning, day, evening, night, own or clock.\nWeather: /desk-buddy weather clear, rain, storm or auto.\nAdd "here" for this chat only. Actions: ${SCENES.join(', ')}.`, isTextDisplayOnly: true }
     await show($, word, true)
     if (!isTurn) settle($)
     return { text: ALT[word], isTextDisplayOnly: true }
@@ -121,17 +156,18 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       isTurn = true
       await show($, 'think', true)
-    }
+    } else count($, e.agentId, true).catch(() => {})
     return next(e)
   })
 
   on('tool.call', async ($, e, next) => {
+    if (e.agentId !== undefined) count($, e.agentId, true).catch(() => {})
     const scene = e.agentId === undefined ? sceneFor(e.tool) : null
     if (scene === null) return next(e)
     // Not awaited: the character never holds up or fails a tool call.
     show($, scene).catch(() => {})
     const ran = await next(e)
-    if (isTurn) show($, 'think').catch(() => {})
+    if (isTurn) show($, helping.size > 0 ? 'crew' : 'think').catch(() => {})
     return ran
   })
 
@@ -141,14 +177,16 @@ export const register: Register = on => {
       await show($, e.reason === 'answer' ? 'done' : e.reason === 'aborted' ? 'idle' : 'oops', true)
       settle($)
       measure($, true).catch(() => {})
-    }
+    } else count($, e.agentId, false).catch(() => {})
     return next(e)
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     // The terminal's cells are too coarse, and a survey owns the band while it is up.
     if (e.surface === 'terminal' || e.props.hasSurvey) return next(e)
-    const { scene, isWinter, stamp } = await read($, buddy)
+    const { scene, isWinter, stamp, helpers } = await read($, buddy)
+    const seen = await read($, outlook)
+    const choice = seen.here ?? seen.everywhere
     const now = isScene(scene) ? scene : 'idle'
     // A browser tab on a cloud session calls itself the desktop, and cannot fetch
     // the live drawing: it gets clips as well.
@@ -158,10 +196,16 @@ export const register: Register = on => {
       const list = meters(await read($, usage))
       // A narrow pane has room for the numbers alone.
       const isNarrow = e.props.bodyColumns < 84
+      const strips = stripsFor(e.props.bodyColumns)
       return (
         <Box mono width="100%" height={ROWS}>
           <Box width={list.length > 0 ? (isNarrow ? '80%' : '82%') : '100%'} height={ROWS}>
-            <Client key="pet" module="./pet.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, isWinter, ratio: RATIO }} />
+            {(choice.place !== 'off' || (seen.old !== null && seen.old.choice.place !== 'off')) && Array.from({ length: strips }, (_, strip) => (
+              <Box key={`land-${strip}-${strips}`} position="absolute" top={0} left={0} width="100%" height={ROWS}>
+                <Client key={`scenery-${strip}-${strips}`} module="./scenery.tsx" width="100%" height={ROWS} props={{ strip, strips, choice, old: seen.old, isBusy: now !== 'idle', ratio: RATIO }} />
+              </Box>
+            ))}
+            <Client key="pet" module="./pet.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, isWinter, ratio: RATIO, helpers, choice, old: seen.old }} />
             {list.map(m => (
               <Box position="absolute" top={0.15} right={0.5} display="none" hover={{ scope: `meter-${m.id}`, display: 'flex' }} flexDirection="column" paddingX={1.2} paddingY={0.3} backgroundColor="#33312E">
                 {m.lines.map((line, i) => (
@@ -200,7 +244,7 @@ export const register: Register = on => {
 const isEditor = e.surface === 'vscode'
     const W = Math.max(200, Math.min(1100, isEditor ? Math.round((columns * part * COLUMN_PX) / 40) * 40 : Math.floor((columns * part * APP_COLUMN_PX) / 20) * 20))
     const at = await $.clock.now()
-    const want = { scene: now, stamp, isWinter, W, now: at, act, actStamp }
+    const want = { scene: now, stamp, isWinter, W, now: at, act, actStamp, look: lookAt(choice, at), helpers }
     let film = films.get(e.surface) ?? null
     if (film === null || isStale(film, want)) {
       film = shoot(film, want)

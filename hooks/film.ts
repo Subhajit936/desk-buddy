@@ -1,13 +1,17 @@
 // VS Code and the phone take pictures, not a live drawing. So the same world is
 // played ahead for some seconds and recorded as one animated SVG; the next one
 // carries on from the very moment the last one is showing.
-import { paint } from './paint'
+import { backdrop } from './clip'
+import { clockOf, paintHim, visit } from './compose'
+import { bends, fillOf, isFlat, num, shape } from './svg'
 import { create, feed, pat, reseed, seedNow, step } from './world'
 import type { World } from './world'
+import { LONG } from './worlds/stage.mjs'
+import type { Look } from './worlds/stage.mjs'
 
 export type Act = 'pet' | 'feed' | null
-export type Ask = { scene: string; stamp: number; isWinter: boolean; W: number; now: number; act: Act; actStamp: number }
-export type Film = { svg: string; scene: string; W: number; H: number; stamp: number; actStamp: number; isWinter: boolean; madeAt: number; lastsMs: number; from: string; seed: number }
+export type Ask = { scene: string; stamp: number; isWinter: boolean; W: number; now: number; act: Act; actStamp: number; look: Look | null; helpers: number }
+export type Film = { svg: string; scene: string; W: number; H: number; stamp: number; actStamp: number; isWinter: boolean; madeAt: number; lastsMs: number; from: string; seed: number; look: string }
 
 export const STAGE_H = 80
 const FPS = 30
@@ -21,36 +25,6 @@ const MOST = 118_000
 
 type Track = { color: string; x: number[]; y: number[]; w: number[]; h: number[] }
 type Unit = { tag: string; z: number; rig: string; tracks: Map<string, Track> }
-
-const num = (n: number, places = 10) => `${Math.round(n * places) / places}`.replace(/^(-?)0\./, '$1.')
-
-// Keeps only the points a straight line between neighbours would miss.
-const bends = (v: readonly number[], slack: number): number[] => {
-  const keep = [0, v.length - 1]
-  const stack: [number, number][] = [[0, v.length - 1]]
-  while (stack.length > 0) {
-    const [a, b] = stack.pop() as [number, number]
-    const from = v[a] as number
-    const slope = ((v[b] as number) - from) / (b - a)
-    let worst = slack
-    let at = -1
-    for (let i = a + 1; i < b; i += 1) {
-      const off = Math.abs((v[i] as number) - from - slope * (i - a))
-      if (off > worst) { worst = off; at = i }
-    }
-    if (at < 0) continue
-    keep.push(at)
-    stack.push([a, at], [at, b])
-  }
-  return [...new Set(keep)].sort((a, b) => a - b)
-}
-
-const isFlat = (v: readonly number[], slack: number) => {
-  let lo = Infinity
-  let hi = -Infinity
-  for (const n of v) { if (n < lo) lo = n; if (n > hi) hi = n }
-  return hi - lo <= slack
-}
 
 type Span = { from: number; to: number; last: number }
 const clock = (s: Span) =>
@@ -68,16 +42,13 @@ const run = (channels: readonly (readonly number[])[], s: Span, slack: number, p
   return ` values="${values}"${times}/>`
 }
 
-const fillOf = (color: string) =>
-  ` fill="${color.slice(0, 7)}"${color.length > 7 ? ` fill-opacity="${num(Number.parseInt(color.slice(7), 16) / 255, 100)}"` : ''}`
-
 const move = (x: readonly number[], y: readonly number[], s: Span, slack: number) =>
   isFlat(x, 0.1) && isFlat(y, 0.1) ? '' : `<animateTransform attributeName="transform" type="translate"${clock(s)}${run([x, y], s, slack, 10)}`
 
 const drawUnit = (unit: Unit, last: number, loose: number): { moving: string; still: string } => {
   // Specks live for a moment: a rough path is enough.
   const isSpeck = /^(bit|wind)-/.test(unit.tag)
-  const slack = isSpeck ? loose * 4 : loose
+  const slack = isSpeck ? loose * 4 : /^(sea|foam)-/.test(unit.tag) ? loose * 2.5 : loose
   const all = [...unit.tracks.values()]
   let from = last
   let to = 0
@@ -99,7 +70,7 @@ const drawUnit = (unit: Unit, last: number, loose: number): { moving: string; st
     }
     const own: Span = { from, to: Math.max(to, from + 1), last }
     if (to === from) { x[from + 1] = x[from]!; y[from + 1] = y[from]! }
-    const body = all.map(t => `<rect x="${num(t.x[big]! - lead.x[big]!)}" y="${num(t.y[big]! - lead.y[big]!)}" width="${num(t.w[big]!)}" height="${num(t.h[big]!)}"${fillOf(t.color)}/>`).join('')
+    const body = shape(all.map(t => [t.x[big]! - lead.x[big]!, t.y[big]! - lead.y[big]!, t.w[big]!, t.h[big]!, t.color]))
     const path = `<animateTransform attributeName="transform" type="translate"${clock(own).replace(' fill="freeze"', '')}${run([x, y], own, slack, 10)}`
     return { moving: `<g transform="translate(0 -99)">${path}${body}</g>`, still: '' }
   }
@@ -140,12 +111,12 @@ const drawUnit = (unit: Unit, last: number, loose: number): { moving: string; st
     return true
   })
   let still = ''
-  if (from === 0) for (const t of all) if ((t.w[0] ?? 0) > 0) still += `<rect x="${num(t.x[0]!)}" y="${num(t.y[0]!)}" width="${num(t.w[0]!)}" height="${num(t.h[0]!)}"${fillOf(t.color)}/>`
+  if (from === 0) still = shape(all.filter(t => (t.w[0] ?? 0) > 0).map(t => [t.x[0]!, t.y[0]!, t.w[0]!, t.h[0]!, t.color]))
 
   if (isRigid) {
     const isSized = isWhole && isFlat(sx, 0.02) && isFlat(sy, 0.02)
     const slide = move(left, top, span, slack)
-    const spot = (x: number, y: number) => all.map(t => `<rect x="${num(t.x[ref]! - left[ref]! + x)}" y="${num(t.y[ref]! - top[ref]! + y)}" width="${num(t.w[ref]!)}" height="${num(t.h[ref]!)}"${fillOf(t.color)}/>`).join('')
+    const spot = (x: number, y: number) => shape(all.map(t => [t.x[ref]! - left[ref]! + x, t.y[ref]! - top[ref]! + y, t.w[ref]!, t.h[ref]!, t.color]))
     if (isSized && slide === '') return { moving: spot(left[0]!, top[0]!), still }
     const grow = isSized ? '' : `<animateTransform attributeName="transform" type="scale"${clock(span)}${run([sx, sy], span, 0.025, 100)}`
     const body = grow === '' ? spot(0, 0) : `<g transform="scale(${num(sx[0]!, 100)} ${num(sy[0]!, 100)})">${grow}${spot(0, 0)}</g>`
@@ -153,7 +124,23 @@ const drawUnit = (unit: Unit, last: number, loose: number): { moving: string; st
   }
 
   let moving = ''
+  // Parts that keep their size and move as one are one piece, whatever the rest does.
+  const pieces = new Map<string, Track[]>()
+  const single: Track[] = []
   for (const t of all) {
+    let isSteady = isFlat(t.w, 0.3) && isFlat(t.h, 0.3)
+    for (let i = 0; isSteady && i <= last; i += 1) if (!((t.w[i] ?? 0) > 0)) isSteady = false
+    if (!isSteady) { single.push(t); continue }
+    let how = ''
+    for (let i = 0; i <= last; i += 3) how += `${Math.round((t.x[i]! - t.x[0]!) * 2)},${Math.round((t.y[i]! - t.y[0]!) * 2)};`
+    pieces.set(how, [...(pieces.get(how) ?? []), t])
+  }
+  for (const list of pieces.values()) {
+    const lead = list[0]!
+    const slide = move(lead.x.map(v => v - lead.x[0]!), lead.y.map(v => v - lead.y[0]!), span, slack)
+    moving += `<g>${slide}${shape(list.map(t => [t.x[0]!, t.y[0]!, t.w[0]!, t.h[0]!, t.color]))}</g>`
+  }
+  for (const t of single) {
     let first = 0
     while (first < last && t.w[first] === undefined) first += 1
     const c = { x: [] as number[], y: [] as number[], width: [] as number[], height: [] as number[] }
@@ -180,9 +167,16 @@ const drawUnit = (unit: Unit, last: number, loose: number): { moving: string; st
   return { moving, still }
 }
 
-const develop = (w: World, seconds: number, slack: number) => {
-  const { W, H } = w
+// One step of time for him, and for the place he is in.
+const live = (w: World) => {
+  if (w.place !== null) visit(w, w.place, (w.clock + DT) % LONG)
+  step(w, DT)
+}
+
+const develop = (w: World, seconds: number, slack: number, rough: number) => {
+  const { W, H, place } = w
   const n = Math.round(seconds * FPS)
+  const scene = place === null ? null : backdrop(place, W, w.clock, n / FPS, w.scene !== 'idle', rough)
   const units = new Map<string, Unit>()
   const rigs = new Map<string, { z: number; x: number[]; y: number[] }>()
   const spots = new Map<string, { x: number; turn: number }>()
@@ -195,11 +189,11 @@ const develop = (w: World, seconds: number, slack: number) => {
     return `${id}#${turn}`
   }
   for (let i = 0; i <= n; i += 1) {
-    if (i > 0) for (let k = 0; k < SUB; k += 1) step(w, DT)
+    if (i > 0) for (let k = 0; k < SUB; k += 1) live(w)
     speeds.push(Math.abs(w.vx) + w.y * 4)
     let tag = ''
     let name = ''
-    paint(w, (ownTag, part, z, x, y, wide, high, color, rig) => {
+    paintHim(w, place, w.clock, (ownTag, part, z, x, y, wide, high, color, rig) => {
       let owner = ''
       if (rig !== null) {
         owner = nameOf(rig.id, rig.x)
@@ -226,7 +220,7 @@ const develop = (w: World, seconds: number, slack: number) => {
       t.y[i] = rig === null ? H - y - high : rig.y - y - high
       t.w[i] = isSeen ? wide : 0
       t.h[i] = isSeen ? high : 0
-    }, true)
+    }, true, false)
   }
   const fill = (v: number[]) => {
     const first = v.findIndex(p => p !== undefined)
@@ -254,22 +248,24 @@ const develop = (w: World, seconds: number, slack: number) => {
     moving += `<g ${spot}>${move(x, y, { from: 0, to: n, last: n }, slack)}${made.map(m => m.moving).join('')}</g>`
     still += `<g ${spot}>${made.map(m => m.still).join('')}</g>`
   }
+  if (scene !== null) {
+  }
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"><style>.s{display:none}@media(prefers-reduced-motion:reduce){.m{display:none}.s{display:inline}}</style>` +
-    `<g class="m">${moving}</g><g class="s">${still}</g></svg>`
-  return { svg, speeds }
+    `${scene?.behind ?? ''}<g class="m">${moving}</g><g class="s">${still}</g>${scene?.front ?? ''}</svg>`
+  return { svg, speeds, scenery: scene === null ? 0 : scene.behind.length + scene.front.length }
 }
 
 const play = (film: Film, now: number): World => {
   const w = JSON.parse(film.from) as World
   reseed(film.seed)
   const steps = Math.min(Math.round((Math.max(0, now - film.madeAt) / 1000) / DT), (film.lastsMs / 1000 + TAIL_S) / DT)
-  for (let i = 0; i < steps; i += 1) step(w, DT)
+  for (let i = 0; i < steps; i += 1) live(w)
   return w
 }
 
 export const isStale = (film: Film | null, ask: Ask) =>
-  film === null || film.scene !== ask.scene || film.stamp !== ask.stamp || film.W !== ask.W || film.isWinter !== ask.isWinter || film.actStamp !== ask.actStamp || ask.now - film.madeAt >= film.lastsMs
+  film === null || film.scene !== ask.scene || film.look !== JSON.stringify(ask.look) || film.stamp !== ask.stamp || film.W !== ask.W || film.isWinter !== ask.isWinter || film.actStamp !== ask.actStamp || ask.now - film.madeAt >= film.lastsMs
 
 export const shoot = (last: Film | null, ask: Ask): Film => {
   const w = last === null ? create(ask.W, STAGE_H) : play(last, ask.now)
@@ -277,6 +273,10 @@ export const shoot = (last: Film | null, ask: Ask): Film => {
   w.x = Math.min(w.x, ask.W - 60)
   w.isWinter = ask.isWinter
   w.isCoarse = true
+  w.helpers = ask.helpers
+  visit(w, ask.look, clockOf(ask.now))
+  // The first clip of a place finds him already in his spot.
+  if (last === null && w.spot !== null) w.x = Math.max(8, Math.min(ask.W - 60, w.spot.x))
   if (last === null || w.scene !== ask.scene) {
     w.scene = ask.scene
     w.since = w.t
@@ -289,19 +289,24 @@ export const shoot = (last: Film | null, ask: Ask): Film => {
   const from = JSON.stringify(w)
   const seed = seedNow()
   let [least, most] = LENGTHS[ask.scene] ?? [7, 11]
+  if (ask.look !== null && ask.scene !== 'idle' && ask.scene !== 'sleep') { least = Math.min(least, 4); most = Math.min(most, 5.5) }
   let slack = 0.3
-  let made = develop(w, most + TAIL_S, slack)
+  let rough = ask.W > 900 ? 2 : 1
+  let made = develop(w, most + TAIL_S, slack, rough)
   for (let tries = 0; made.svg.length > MOST && tries < 5; tries += 1) {
-    // Straight to the length that fits, not down by small steps.
-    const less = Math.min(0.85, (MOST / made.svg.length) * 0.85)
+    // Straight to the length that fits, not down by small steps. The scenery takes
+    // its share whatever the length, he takes his by the second.
+    const room = Math.max(0.12, (MOST * 0.92 - made.scenery * 0.8) / Math.max(1, made.svg.length - made.scenery))
+    const less = Math.min(0.85, made.scenery === 0 ? (MOST / made.svg.length) * 0.85 : room)
     least *= less
-    most *= less
-    slack += 0.05
+    most = Math.max(least + 0.5, (most + TAIL_S) * less - TAIL_S)
+    slack += tries === 0 && ask.look !== null ? 0.35 : 0.05
+    if (tries > 0) rough = Math.min(4, rough * 2)
     reseed(seed)
-    made = develop(JSON.parse(from) as World, most + TAIL_S, slack)
+    made = develop(JSON.parse(from) as World, most + TAIL_S, slack, rough)
   }
   // Cut where he is nearly still, so the change of footage cannot be seen.
   let cut = Math.round(least * FPS)
   for (let i = cut; i < Math.round(most * FPS); i += 1) if ((made.speeds[i] ?? 0) < (made.speeds[cut] ?? 0)) cut = i
-  return { svg: made.svg, scene: ask.scene, W: ask.W, H: STAGE_H, stamp: ask.stamp, actStamp: ask.actStamp, isWinter: ask.isWinter, madeAt: ask.now, lastsMs: Math.round((cut / FPS) * 1000), from, seed }
+  return { svg: made.svg, scene: ask.scene, W: ask.W, H: STAGE_H, stamp: ask.stamp, actStamp: ask.actStamp, isWinter: ask.isWinter, madeAt: ask.now, lastsMs: Math.round((cut / FPS) * 1000), from, seed, look: JSON.stringify(ask.look) }
 }

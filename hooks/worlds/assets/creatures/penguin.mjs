@@ -1,0 +1,47 @@
+// Penguin: two waddling frames, wings up, sliding right and left.
+export const info={title:'Penguin: two waddling frames, wings up, sliding right and left',where:'Around him and along the shore',size:'14 x 20 and 24 x 10'};
+export const grids={pen1:{key:{"k": "#2C3347", "w": "#F4F6FA", "y": "#FFB52E", "e": "#1B1F2C", "g": "#4B5470"},rows:[
+  '..kkk..',
+  '.kkkkk.',
+  '.wewew.',
+  '.wwyww.',
+  '.kwwwk.',
+  'gkwwwkg',
+  'gkwwwkg',
+  '.kwwwk.',
+  '.kwwwk.',
+  '..yy...']},
+pen2:{key:{"k": "#2C3347", "w": "#F4F6FA", "y": "#FFB52E", "e": "#1B1F2C", "g": "#4B5470"},rows:[
+  '..kkk..',
+  '.kkkkk.',
+  '.wewew.',
+  '.wwyww.',
+  '.kwwwk.',
+  'gkwwwkg',
+  'gkwwwkg',
+  '.kwwwk.',
+  '.kwwwk.',
+  '...yy..']},
+penUp:{key:{"k": "#2C3347", "w": "#F4F6FA", "y": "#FFB52E", "e": "#1B1F2C", "g": "#4B5470"},rows:[
+  '..kkk..',
+  '.kkkkk.',
+  '.wewew.',
+  'gwwywwg',
+  'gkwwwkg',
+  '.kwwwk.',
+  '.kwwwk.',
+  '.kwwwk.',
+  '.kwwwk.',
+  '..y.y..']},
+slide:{key:{"k": "#2C3347", "w": "#F4F6FA", "y": "#FFB52E", "e": "#1B1F2C", "g": "#4B5470"},rows:[
+  '.......kkk..',
+  '.kkkkkkkkekk',
+  'kkkkkkkkwwyy',
+  '.gwwwwwwwww.',
+  'y.wwwwwww...']},
+slideL:{key:{"k": "#2C3347", "w": "#F4F6FA", "y": "#FFB52E", "e": "#1B1F2C", "g": "#4B5470"},rows:[
+  '..kkk.......',
+  'kekkkkkkkkk.',
+  'yywwkkkkkkkk',
+  '.wwwwwwwwwg.',
+  '...wwwwwww.y']}};

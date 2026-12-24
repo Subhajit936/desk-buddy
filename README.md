@@ -28,7 +28,25 @@ The desktop app greets you with a charming little character, and then he disappe
 
 ![Twelve of his actions: thinking, reading, writing, running, searching, browsing, helper agents, apps, asking, finished, error and asleep](docs/actions.png)
 
-The thirteenth is waiting for you: he strolls about, waves, hops and sits down. In December and January he has a snowman, falling snow and a Santa hat.
+The thirteenth is waiting for you: he strolls about, waves, hops and sits down. With the scenery off, in December and January he has a snowman, falling snow and a Santa hat. When helper agents are at work, there is one small Claude for each, up to fifteen.
+
+## Nine places to be
+
+![Nine places, one above the other: meadow, beach, under the sea, open sea, mountains, desert, snowy mountains, North Pole and South Pole on a stormy night](docs/places.png)
+
+He dresses for wherever he is: sunglasses on the beach, a diving mask under the sea, a captain's cap and a boat, a hat and backpack in the mountains, a head wrap and a camel in the desert, a scarf and ski goggles in the snow, a parka at the North Pole and a penguin hat at the South Pole. Umbrellas come out when it rains. The outfit stays on while he works.
+
+Each place has its own morning, day, evening and night, about ten minutes each, with rain and storms now and then.
+
+| Type | To |
+|---|---|
+| `/desk-buddy place beach` | Go somewhere: `meadow`, `beach`, `sea`, `open` (open sea), `mountains`, `desert`, `snowy`, `north`, `south` |
+| `/desk-buddy place mix` | Visit all nine in turn, twenty minutes each |
+| `/desk-buddy place off` | Have just him, with no scenery |
+| `/desk-buddy time clock` | Follow the time on your computer. Or keep it at `morning`, `day`, `evening` or `night`; `own` goes back to the place's own day |
+| `/desk-buddy weather rain` | Keep one kind of weather: `clear`, `rain` or `storm`; `auto` lets it change |
+
+Your choice is remembered. Add `here` at the end to change this chat only.
 
 ## Your limits, always in view
 
@@ -52,7 +70,7 @@ Bars turn amber at 70% and red at 90%. They show `--` until Claude's first reply
 - **Click him** and he hops. Five quick clicks make him dizzy.
 - **Drag him** and he dangles. **Throw him** and he bounces.
 - **Click an empty spot** and he runs over and waves.
-- **Click the snowman** and his hat pops off.
+- **Click the snowman** and his hat pops off (December and January, scenery off).
 
 ## Where he works
 
@@ -122,6 +140,12 @@ To see an action whenever you like, type `/desk-buddy surf`, or use: `idle`, `th
 | `hooks/world.ts` | Movement, physics, scenery and the mouse |
 | `hooks/art.ts` | The pixel art, as plain text |
 | `hooks/meters.ts` | The numbers behind the bars |
+| `hooks/worlds/assets/` | Every place, animal, prop, outfit and kind of weather, one file each |
+| `hooks/worlds/stage.mjs` | Sets up one moment of a place, and dresses him for it |
+| `hooks/compose.ts` | Puts the scenery, him and the weather in the right order |
+| `hooks/scenery.tsx` | The live scenery behind him, for the desktop app |
+| `hooks/clip.ts` | The same scenery as part of a clip |
+| `hooks/when.ts` | Which place, hour and weather it is, from the clock alone |
 
 Run the checks from the project folder:
 

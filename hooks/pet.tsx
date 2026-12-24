@@ -1,13 +1,24 @@
 import type { ClientModule, RenderElement } from 'claude-code'
 
-import { paint } from './paint'
+import { clockOf, paintHim, visit } from './compose'
+import { SWEEP, sweepAt, viewAt } from './when'
+import type { Choice } from './when'
 import { clamp, create, pointer, step } from './world'
 import type { World } from './world'
 
-export type PetProps = { scene: string; stamp: number; isWinter: boolean; ratio: number }
+export type PetProps = { scene: string; stamp: number; isWinter: boolean; ratio: number; helpers: number; choice: Choice; old: { choice: Choice; until: number } | null }
 type State = { w: World; frame: number; props: { now: PetProps } }
 
 const CELL = 8 // a column, in the world's pixels
+const MOST = 96_000 // characters; a drawing past the app's limit is taken down whole
+const short = (n: number) => Math.round(n * 1000) / 1000
+
+// He changes clothes as the edge of the new scene passes him.
+const placeOf = (props: PetProps, now: number, w: World) => {
+  const view = viewAt(props.choice, now, props.old)
+  if (view === null) return null
+  return now - view.since < SWEEP && sweepAt(view, now, w.W) < w.x + 24 ? view.was : view.look
+}
 
 const Pet: ClientModule<PetProps, State> = (props, surface) => {
   const { Box } = surface.elements
@@ -29,6 +40,7 @@ const Pet: ClientModule<PetProps, State> = (props, surface) => {
       if (surface.isMotionReduced) return
       // Nobody looking: rest, and spare the battery.
       if (!surface.isWindowFocused && count % 6 !== 0) return
+      visit(made.w, placeOf(made.props.now, now, made.w), clockOf(now))
       step(made.w, dt)
       surface.setState({ ...made, frame: count })
     })
@@ -44,14 +56,23 @@ const Pet: ClientModule<PetProps, State> = (props, surface) => {
   }
   state.props.now = props
   w.isWinter = props.isWinter
+  w.helpers = props.helpers
   w.W = W
   w.H = H
+  const isFirst = w.clock === 0
+  const now = Date.now()
+  if (isFirst || surface.isMotionReduced) visit(w, placeOf(props, now, w), surface.isMotionReduced ? 12 : clockOf(now))
+  if (w.place !== null) w.isWinter = false
+  if (w.spot !== null && (isFirst || surface.isMotionReduced)) w.x = clamp(w.spot.x, 8, W - 56)
 
   const out: RenderElement[] = []
   // y is up from the floor, so everything stands on the message box.
-  paint(w, (_tag, _part, _z, x, y, wide, high, color) => {
-    if (wide < 0.4 || high < 0.4 || x > W || x + wide < 0) return
-    out.push(<Box position="absolute" left={x / CELL} top={(H - y - high) / row} width={wide / CELL} height={high / row} backgroundColor={color} />)
+  let size = 0
+  paintHim(w, w.place, w.clock, (_tag, _part, _z, x, y, wide, high, color) => {
+    if (wide < 0.4 || high < 0.4 || x > W || x + wide < 0 || size > MOST) return
+    const at = { left: short(x / CELL), top: short((H - y - high) / row), width: short(wide / CELL), height: short(high / row) }
+    size += 96 + `${at.left}${at.top}${at.width}${at.height}`.length + color.length
+    out.push(<Box position="absolute" {...at} backgroundColor={color} />)
   })
 
   return <Box width="100%" height="100%" overflow="hidden">{out}</Box>
