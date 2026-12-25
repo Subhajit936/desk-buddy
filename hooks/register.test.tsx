@@ -15,7 +15,7 @@ test('acts out the turn', async ($, on) => {
   let during = ''
   const ui0 = async () => {
     const ui = await $.ui.mount(BAND)
-    const pet = await ui.find({ type: 'Client' })
+    const pet = await ui.find({ type: 'Client', key: 'pet' })
     await ui.unmount()
     return (pet?.props.props as { scene: string } | undefined)?.scene ?? 'none'
   }

@@ -1,0 +1,28 @@
+// Round tree.
+export const info={title:'Round tree',where:'Right edge, on the hill. A second one near the left when wider than 600',size:'40 x 50'};
+export const grids={tree:{key:{"k": "#6B4632", "t": "#8F6145", "d": "#3F8F57", "g": "#5FB464", "l": "#93D67B"},rows:[
+  '....................',
+  '.......lllggd.......',
+  '.....glllllggdd.....',
+  '.....lllllllggd.....',
+  '....glllllllggdd....',
+  '....glllllllggdd....',
+  '....gllllllgggggd...',
+  '..lllglllllglllggdd.',
+  '.gllllgggggllllgggd.',
+  '.gllllgggggllllgggdd',
+  '.ggllggggggglllgggdd',
+  '.gggggggdddgggggggdd',
+  '.dggggggdddggggggddd',
+  '.ddgggdddd.dggggddd.',
+  '..dddddddttdddddddd.',
+  '....ddd..ttk.dddd...',
+  '.........ttk........',
+  '.........ttk........',
+  '.........ttk........',
+  '.........ttk........',
+  '.........ttk........',
+  '.........ttk........',
+  '.........ttk........',
+  '.........ttk........',
+  '........tttkk.......']}};

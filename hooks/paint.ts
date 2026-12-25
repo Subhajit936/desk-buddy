@@ -4,6 +4,7 @@ import { BODY_H, BODY_W, GAP, HOME, U, clamp, propCount, propX, water } from './
 import type { World } from './world'
 
 const CLAY = '#D97757'
+const MOST_CREW = 15
 
 const CODE = ['#C98BDB', '#6FA8E8', '#5FC39A', '#F2C14E', '#E88B6A', '#7D8794']
 const TILES = ['#5B8DEF', '#46A758', '#F2C14E', '#C98BDB', '#E5484D', '#F27EA9']
@@ -20,13 +21,14 @@ export type Rig = { id: string; x: number; y: number }
 export type Pen = (tag: string, part: number, z: number, x: number, y: number, wide: number, high: number, color: string, rig: Rig | null) => void
 
 export const paint = (w: World, pen: Pen, isCoarse = false) => {
-  const { W, H } = w
+  const { W, H, floor } = w
   let name = ''
   let depth = 0
   let count = 0
   let rig: Rig | null = null
   const at = (z: number, tag: string) => { depth = z; name = tag; count = 0 }
-  const rect = (x: number, y: number, wide: number, high: number, color: string) => pen(name, count++, depth, x, y, wide, high, color, rig)
+  // Whatever stands on the floor floats where the floor is water.
+  const rect = (x: number, y: number, wide: number, high: number, color: string) => pen(name, count++, depth, x, depth < 20 ? y + floor : y, wide, high, color, rig)
   const art = (what: ArtName, x: number, y: number, size: number, grow = 1) => {
     const rects = ART[what]
     const tall = rects.reduce((m, r) => Math.max(m, r[1] + r[3]), 0)
@@ -115,7 +117,7 @@ export const paint = (w: World, pen: Pen, isCoarse = false) => {
       at(6, `prompt-${i}`)
       art('prompt', propX(w, i, GAP.run ?? 210) - 14, 0, 2.5, mix('run'))
     }
-    for (let i = 0; i < 9; i += 1) {
+    for (let i = 0; i < (isCoarse && w.place !== null ? 5 : 9); i += 1) {
       const speed = 420 + noise(i) * 260
       const span = W + 160
       const gone = (noise(i + 9) * span + w.t * speed) % span
@@ -155,7 +157,8 @@ export const paint = (w: World, pen: Pen, isCoarse = false) => {
       rect(24 + i * 46 + noise(i + 5) * 20, 10 + noise(i + 11) * (H - 24), 4 * glow * mix('think'), 4 * glow * mix('think'), '#8B8F98')
     }
   if (has('crew')) {
-    const n = Math.max(3, Math.floor(W / 120))
+    // One for each helper at work, as far as there is room to stand.
+    const n = w.helpers > 0 ? Math.min(w.helpers, MOST_CREW, Math.max(3, Math.floor(W / 34))) : Math.max(3, Math.floor(W / 120))
     for (let i = 0; i < n; i += 1) {
       const span = W + 60
       const x = ((i * span) / n + w.t * 46) % span - 40
@@ -170,7 +173,7 @@ export const paint = (w: World, pen: Pen, isCoarse = false) => {
   // ---- the little Claude ----
   const surfing = has('surf') && w.held === null && !w.isFlying ? mix('surf') : 0
   const mid = w.x + BODY_W / 2
-  const lift = w.y + (surfing > 0 ? (water(w, mid) + 1) * surfing : 0)
+  const lift = w.y + w.raise + (surfing > 0 ? (water(w, mid) + 1) * surfing : 0)
   at(20, 'board')
   if (surfing > 0.05)
     for (let i = 0; i < 8; i += 1) rect(mid - 36 + i * 9, lift - 3 + (i - 3.5) * w.lean * 1.5 + (i === 0 || i === 7 ? 2 : 0), 9.6, 4.5 * surfing, '#F2C14E')
@@ -217,13 +220,13 @@ export const paint = (w: World, pen: Pen, isCoarse = false) => {
   at(28, 'sign')
   if (has('ask')) {
     const m = mix('ask')
-    rect(w.x + BODY_W + 14, 0, 4, 34 * m, '#8A6248')
-    rect(w.x + BODY_W - 2, 26 * m, 36 * m, 28 * m, '#3A3D44')
-    art('question', w.x + BODY_W + 9, 30 * m, 2.8, m)
+    rect(w.x + BODY_W + 14, w.raise, 4, 34 * m, '#8A6248')
+    rect(w.x + BODY_W - 2, w.raise + 26 * m, 36 * m, 28 * m, '#3A3D44')
+    art('question', w.x + BODY_W + 9, w.raise + 30 * m, 2.8, m)
   }
   if (has('surf')) {
     const m = mix('surf')
-    const wide = Math.max(9, W / (isCoarse ? 44 : 110))
+    const wide = Math.max(9, W / (isCoarse ? (w.place === null ? 44 : 22) : 110))
     for (let x = 0; x < W; x += wide) {
       const h = water(w, x + wide / 2)
       at(30, `sea-${x.toFixed(0)}`)

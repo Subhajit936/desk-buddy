@@ -1,3 +1,5 @@
+import type { Look as Place, Mood } from './worlds/stage.mjs'
+
 // The little world: one character with physics, scenery that grows in and out,
 // and the pointer. Everything is in CSS-like pixels; the drawing converts.
 export type Look = 'open' | 'happy' | 'shut' | 'dizzy'
@@ -17,6 +19,11 @@ export type World = {
   isCoarse: boolean // fewer specks, for apps that take pictures
   bitCount: number
   treat: { x: number; y: number; v: number } | null
+  helpers: number // how many are really at work beside him
+  // In a place: where he waits and what he does there, how far he has settled into it,
+  // and how high the ground, the water or the boat carries him.
+  spot: Mood | null; settled: number; fit: number; busyUntil: number; raise: number; raiseTo: number; floor: number
+  place: Place | null; clock: number // where he is, and the time there in seconds
 }
 
 export const U = 4 // one art pixel of the character
@@ -52,6 +59,8 @@ export const create = (W: number, H: number): World => ({
   isCoarse: false,
   bitCount: 0,
   treat: null,
+  helpers: 0,
+  spot: null, settled: 0, fit: 0, busyUntil: 0, raise: 0, raiseTo: 0, floor: 0, place: null, clock: 0,
 })
 
 export const water = (w: World, x: number) => 13 + 5.5 * Math.sin(x / 58 - w.t * 1.9) + 2.5 * Math.sin(x / 21 + w.t * 2.7)
@@ -63,14 +72,14 @@ export const propX = (w: World, i: number, gap: number) => {
 export const GAP: Record<string, number> = { read: 190, run: 210, search: 74, juggle: 120, ask: 130 }
 
 const spray = (w: World, n: number, make: () => Partial<Bit>) => {
-  const most = w.isCoarse ? Math.ceil(n * 0.6) : n
+  const most = w.isCoarse ? Math.ceil(n * (w.place === null ? 0.6 : 0.35)) : n
   for (let i = 0; i < most && w.bits.length < 150; i += 1)
     w.bits.push({ id: (w.bitCount += 1), x: 0, y: 0, vx: 0, vy: 0, age: 0, life: 0.8, size: 4, color: '#8B8F98', fall: 0, ...make() })
 }
 const dust = (w: World, n: number) =>
   spray(w, n, () => ({ x: w.x + BODY_W / 2 + (rand() - 0.5) * 30, y: 2, vx: (rand() - 0.5) * 90 - w.vx * 0.15, vy: 20 + rand() * 40, life: 0.35 + rand() * 0.25, size: 3 + rand() * 3, fall: 80 }))
 const love = (w: World, n: number) =>
-  spray(w, n, () => ({ x: w.x + 8 + rand() * 32, y: w.y + BODY_H, vx: (rand() - 0.5) * 50, vy: 34 + rand() * 26, life: 1.1, size: 2, art: 'heart' }))
+  spray(w, n, () => ({ x: w.x + 8 + rand() * 32, y: w.y + w.raise + BODY_H, vx: (rand() - 0.5) * 50, vy: 34 + rand() * 26, life: 1.1, size: 2, art: 'heart' }))
 const burst = (w: World, x: number, y: number, n = 16) =>
   spray(w, n, () => {
     const a = rand() * Math.PI * 2
@@ -79,9 +88,11 @@ const burst = (w: World, x: number, y: number, n = 16) =>
   })
 
 const jump = (w: World, v: number) => {
-  if (w.y > 0.5 || w.isFlying) return
+  w.busyUntil = w.t + 1.8
+  if ((w.y > 0.5 && w.settled === 0) || w.isFlying) return
+  w.settled = 0
   w.vy = v
-  w.y = 0.6
+  w.y = Math.max(w.y, 0.6)
   w.squashV += 5
 }
 
@@ -109,6 +120,25 @@ const idle = (w: World, dt: number) => {
   if (w.whim.kind === 'hop' && w.y === 0 && w.t % 0.9 < dt) jump(w, 190)
 }
 
+// Slides him into the very pose the place was drawn with. A high spot, such as a
+// camel's back, is reached with a hop.
+const settle = (w: World, spot: Mood, isWatching: boolean) => {
+  const m = w.settled * w.settled * (3 - 2 * w.settled)
+  const to = (from: number, end: number) => (m === 1 ? end : from + (end - from) * m)
+  w.x = to(w.x, spot.x)
+  w.y = to(w.y, spot.y) + (spot.y > 10 && m < 1 ? Math.sin(w.settled * Math.PI) * 3 : 0)
+  w.vy = 0
+  w.vx = to(w.vx, spot.vx)
+  w.stride = m === 1 ? spot.stride : w.stride
+  w.lean = to(w.lean, spot.lean)
+  w.armL = to(w.armL, spot.armL)
+  w.armR = to(w.armR, spot.armR)
+  w.crouch = to(w.crouch, spot.crouch)
+  w.squash = to(w.squash, 0)
+  if (!isWatching) w.gaze = to(w.gaze, spot.gaze)
+  if (m > 0.5) w.look = spot.look as Look
+}
+
 export const step = (w: World, dt: number) => {
   w.t += dt
   const scene = w.scene === 'sleep' && w.t < w.awakeUntil ? 'idle' : w.scene
@@ -117,6 +147,12 @@ export const step = (w: World, dt: number) => {
   const isDizzy = w.t < w.dizzyUntil || scene === 'oops'
   const isCalled = w.callX !== null && w.t < w.callUntil
   const grounded = w.y <= 0 && !w.isFlying && w.held === null
+  // Free, and the place has something for him to do: over to his spot.
+  const { spot } = w
+  const isFree = spot !== null && scene === 'idle' && !isDizzy && !isCalled && w.held === null && !w.isFlying && w.treat === null && w.t > w.busyUntil
+  if (!isFree) w.settled = 0
+  else if (w.settled > 0 || (w.y <= 0 && Math.abs(spot.x - w.x) < 7)) w.settled = Math.min(1, w.settled + dt / 0.45)
+  w.raise = Math.abs(w.raiseTo - w.raise) < 0.01 || w.settled === 1 ? w.raiseTo : ease(w.raise, w.raiseTo, 9, dt)
   let armL = 0
   let armR = 0
   let crouch = 0
@@ -125,7 +161,7 @@ export const step = (w: World, dt: number) => {
 
   if (w.held !== null && w.cursor !== null) {
     const tx = w.cursor.x - w.held.dx
-    const ty = clamp(w.H - w.cursor.y - w.held.dy, 0, w.H - BODY_H - 2)
+    const ty = clamp(w.H - w.cursor.y - w.held.dy - w.raise, 0, w.H - BODY_H - 2 - w.raise)
     const px = w.x
     w.x = ease(w.x, clamp(tx, 0, w.W - BODY_W), 24, dt)
     w.y = ease(w.y, ty, 24, dt)
@@ -165,7 +201,7 @@ export const step = (w: World, dt: number) => {
     armR = -2
     look = 'happy'
   } else {
-    if (w.y > 0 || w.vy > 0) {
+    if (w.settled === 0 && (w.y > 0 || w.vy > 0)) {
       w.vy -= GRAVITY * dt
       w.y += w.vy * dt
       if (w.y <= 0) {
@@ -212,7 +248,7 @@ export const step = (w: World, dt: number) => {
             const ahead = (propX(w, i, gap) - (w.x + BODY_W / 2)) * w.dir
             if (ahead > 20 && ahead < 62 && Math.abs(w.vx) > 150) jump(w, 285)
           }
-          if (grounded && rand() < dt * 14) dust(w, 1)
+          if (grounded && rand() < dt * (w.isCoarse && w.place !== null ? 5 : 14)) dust(w, 1)
           break
         }
         case 'search':
@@ -226,7 +262,7 @@ export const step = (w: World, dt: number) => {
           lean = clamp((water(w, cx + 14) - water(w, cx - 14)) / 9, -1.2, 1.2)
           armL = -1.1 + lean * 0.6
           armR = -1.1 - lean * 0.6
-          if (rand() < dt * (w.isCoarse ? 12 : 26))
+          if (rand() < dt * (w.isCoarse ? (w.place === null ? 12 : 5) : 26))
             spray(w, 1, () => ({ x: cx - w.dir * 26, y: water(w, cx) + 2, vx: -w.dir * (30 + rand() * 50), vy: 40 + rand() * 60, life: 0.5, size: 3, color: '#D6ECFA', fall: 260 }))
           break
         }
@@ -262,10 +298,17 @@ export const step = (w: World, dt: number) => {
             crouch = 1.7
             look = 'shut'
             if (w.t % 1.5 < dt)
-              spray(w, 1, () => ({ x: w.x + 40, y: w.y + 26, vx: 9 + rand() * 5, vy: 15, life: 2.6, size: 2, art: 'zed' }))
+              spray(w, 1, () => ({ x: w.x + 40, y: w.y + w.raise + 26, vx: 9 + rand() * 5, vy: 15, life: 2.6, size: 2, art: 'zed' }))
           }
           break
         default:
+          if (spot !== null) {
+            // The spot itself may be on the move, so he keeps up with it.
+            if (isFree && w.settled === 0) steer(w, spot.x + Math.sign(spot.x - w.x) * 3, 130, dt)
+            else if (w.settled === 0) w.vx = ease(w.vx, 0, 7, dt)
+            if (!isFree && w.whim.kind === 'wave' && w.t < w.whim.until) armR = -1.6 + Math.sin(w.t * 12) * 0.7
+            break
+          }
           idle(w, dt)
           if (w.whim.kind === 'wave') armR = -1.6 + Math.sin(w.t * 12) * 0.7
           if (w.whim.kind === 'sit') crouch = 1.4
@@ -275,7 +318,7 @@ export const step = (w: World, dt: number) => {
   }
 
   if (isDizzy && w.t % 0.45 < dt)
-    spray(w, 1, () => ({ x: w.x + 6 + rand() * 32, y: w.y + BODY_H + 2, vx: (rand() - 0.5) * 30, vy: 22, life: 0.8, size: 1.6, art: 'star' }))
+    spray(w, 1, () => ({ x: w.x + 6 + rand() * 32, y: w.y + w.raise + BODY_H + 2, vx: (rand() - 0.5) * 30, vy: 22, life: 0.8, size: 1.6, art: 'star' }))
 
   // Eyes: the pointer first, then where the feet are going.
   const mid = w.x + BODY_W / 2
@@ -293,6 +336,8 @@ export const step = (w: World, dt: number) => {
   w.squashV += (-230 * w.squash - 15 * w.squashV) * dt
   w.squash = clamp(w.squash + w.squashV * dt, -0.34, 0.3)
   w.stride += Math.abs(w.vx) * dt * 0.115
+  if (spot !== null && w.settled > 0) settle(w, spot, isWatching)
+  w.fit = w.settled > 0 ? Math.max(w.fit, w.settled) : Math.max(0, w.fit - dt / 0.25)
 
   // Code that paints itself along the whole floor behind the typing.
   if (scene === 'write') {
@@ -346,7 +391,7 @@ export const step = (w: World, dt: number) => {
 }
 
 const isOnClaude = (w: World, x: number, y: number) =>
-  x > w.x - 6 && x < w.x + BODY_W + 6 && w.H - y > w.y - 6 && w.H - y < w.y + BODY_H + 10
+  x > w.x - 6 && x < w.x + BODY_W + 6 && w.H - y > w.y + w.raise - 6 && w.H - y < w.y + w.raise + BODY_H + 10
 
 export const pointer = (w: World, type: string, x: number, y: number) => {
   if (type === 'leave') {
@@ -359,7 +404,7 @@ export const pointer = (w: World, type: string, x: number, y: number) => {
   if (type === 'down') {
     w.trail = [{ x, y, t: w.t }]
     if (isOnClaude(w, x, y)) {
-      w.held = { dx: x - w.x, dy: w.H - y - w.y, fromX: x, fromY: y, isMoved: false }
+      w.held = { dx: x - w.x, dy: w.H - y - w.y - w.raise, fromX: x, fromY: y, isMoved: false }
       w.isFlying = false
       w.vy = 0
       w.squashV -= 4
