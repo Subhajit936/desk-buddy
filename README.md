@@ -32,15 +32,19 @@ The thirteenth is waiting for you: he strolls about, waves, hops and sits down. 
 
 ## Nine places to be
 
-![Nine places, one above the other: meadow, beach, under the sea, open sea, mountains, desert, snowy mountains, North Pole and South Pole on a stormy night](docs/places.png)
+![A trip through all nine places, each sweeping in over the last while he changes outfit](docs/places.gif)
 
-He dresses for wherever he is: sunglasses on the beach, a diving mask under the sea, a captain's cap and a boat, a hat and backpack in the mountains, a head wrap and a camel in the desert, a scarf and ski goggles in the snow, a parka at the North Pole and a penguin hat at the South Pole. Umbrellas come out when it rains. The outfit stays on while he works.
+He dresses for wherever he is: sunglasses on the beach, a diving mask under the sea, a captain's cap and a boat, a hat and backpack in the mountains, a head wrap and a camel in the desert, a scarf and ski goggles in the snow, a parka at the North Pole and a penguin hat at the South Pole. Umbrellas come out when it rains. The outfit stays on while he works:
+
+![Writing, searching, surfing, juggling and celebrating on the beach in sunglasses, at the North Pole in a parka and in the desert in a head wrap](docs/outfits.gif)
 
 The first time you see him, he asks where he should live. Click a place to try it, then press **Stay here**, or **Keep changing** to visit all nine, an hour each. Until you answer, he keeps changing.
 
 ![The question above the message box: nine places to click, with the North Pole and then the desert shown live, and the buttons Stay here and Keep changing](docs/choose.png)
 
-Each place has its own morning, day, evening and night, fifteen minutes each, with rain and storms now and then.
+Each place has its own morning, day, evening and night, fifteen minutes each, with rain and storms now and then:
+
+![The meadow, mountains and desert going through morning, day, evening, night, rain and a storm](docs/day-and-weather.gif)
 
 | Type | To |
 |---|---|
