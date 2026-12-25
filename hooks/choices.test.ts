@@ -150,3 +150,18 @@ test('stops asking once another window has the answer', async ($, on) => {
   expect(((await ui.find({ type: 'Client', key: 'pet' }))?.props.props as Props).choice.place).toBe('sea')
   await ui.unmount()
 })
+
+for (const surface of ['desktop', 'vscode'] as const)
+  test(`draws in a chat left open over the update, on ${surface}`, async ($, on) => {
+    mock.clock(on, { now: 1_000_000 })
+    setUp(on)
+    // What 0.4.1 kept: no count of helpers.
+    on('state.get', { plugin: 'desk-buddy', key: 'buddy' }, () => ({ value: { value: { scene: 'think', isWinter: true, stamp: 5 }, version: 1 } }) as never)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    if (surface === 'desktop') {
+      const props = (await ui.find({ type: 'Client', key: 'pet' }))?.props.props as Record<string, unknown>
+      expect(Object.entries(props).filter(([, v]) => v === undefined)).toEqual([])
+      expect(props.helpers).toBe(0)
+    } else expect(await ui.find({ type: 'Svg' }) === undefined).toBe(false)
+    await ui.unmount()
+  })

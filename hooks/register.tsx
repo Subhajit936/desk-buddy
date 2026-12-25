@@ -234,7 +234,8 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     // The terminal's cells are too coarse, and a survey owns the band while it is up.
     if (e.surface === 'terminal' || e.props.hasSurvey) return next(e)
-    const { scene, isWinter, stamp, helpers } = await read($, buddy)
+    // A chat left open over an update still holds what the older version kept.
+    const { scene, isWinter, stamp, helpers = 0 } = (await read($, buddy)) as Partial<Buddy> & Omit<Buddy, 'helpers'>
     const seen = await read($, outlook)
     const choice = current(seen)
     const now = isScene(scene) ? scene : 'idle'
