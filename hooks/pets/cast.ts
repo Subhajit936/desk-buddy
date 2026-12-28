@@ -3,7 +3,7 @@ import { CHARACTERS } from './player.mjs'
 
 export const CLAUDE = 'claude'
 // The characters that are built. A name saved by a newer version may not be among them.
-export const CAST: readonly string[] = ['momo']
+export const CAST: readonly string[] = ['momo', 'disco', 'kaku', 'wizard']
 export const isCast = (id: unknown): id is string => typeof id === 'string' && CAST.includes(id)
 export const titleOf = (id: string) => (isCast(id) ? (CHARACTERS[id] ?? id) : 'Claude')
 

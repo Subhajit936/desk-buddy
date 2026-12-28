@@ -8,7 +8,7 @@ import { FPS, FRAMES, stillFrame } from './player.mjs'
 import type { Art } from './player.mjs'
 import { REST, flick, sec, stillInk, styleOf } from './outline'
 import type { Reel } from './outline'
-import { AFTER, FLOOR, STAGE, SWAY_S, act, createWalker, feed, frameOf, go, optionsFor, pat, pong, progress, rollAt, roomFor, shotOf, step, swayOf } from './walk'
+import { FLOOR, STAGE, SWAY_S, act, createWalker, edgesOf, feed, feetOf, go, optionsFor, pat, progress, restOf, rollAt, roomFor, shotOf, step, swayOf, wayOf } from './walk'
 import type { Trip, Walker } from './walk'
 
 export type PetFilm = Film & { helpers: number }
@@ -52,7 +52,7 @@ const crumb = (w: Walker) => {
 type Take = { inside: string; secs: number }
 
 const rolling = (ch: Art, w: Walker, trip: Trip, skip: number, hidden: ReadonlySet<string>): Take => {
-  const edge = Math.min(30, w.W / 2)
+  const [lo, hi] = edgesOf(w)
   const record = (legs: readonly Trip[]) => {
     const frames: number[] = []
     const xs: number[] = []
@@ -77,7 +77,7 @@ const rolling = (ch: Art, w: Walker, trip: Trip, skip: number, hidden: ReadonlyS
     // From this edge to the other and back, for as long as it takes. In the same
     // picture, as a new one would only arrive a moment later.
     const at: Walker = { ...w, x: trip.x1, t: trip.from + trip.secs }
-    go(at, trip.x1 > w.W / 2 ? edge : w.W - edge)
+    go(at, trip.x1 > w.W / 2 ? lo : hi)
     const out = at.trip as Trip
     const lap = record([out, { ...out, x0: out.x1, x1: out.x0, flip: !out.flip }])
     const secs = out.secs * 2
@@ -87,7 +87,7 @@ const rolling = (ch: Art, w: Walker, trip: Trip, skip: number, hidden: ReadonlyS
     turns = `<animateTransform attributeName="transform" type="scale" calcMode="discrete" begin="${sec(from)}" dur="${sec(secs)}" repeatCount="indefinite" values="${side(out.flip)};${side(!out.flip)}"/>`
   } else first.frames.push(REST) // the end of a trip is upright, with the wind gone
   return {
-    inside: `<g transform="translate(${num(w.x)} ${FLOOR})">${slides}<g transform="scale(${side(trip.flip)})">${turns}${flick(ch, 'run', hidden, reels)}</g></g>`,
+    inside: `<g transform="translate(${num(w.x)} ${FLOOR})">${slides}<g transform="scale(${side(trip.flip)})">${turns}<g transform="translate(${-feetOf(ch, 'run')} 0)">${flick(ch, 'run', hidden, reels)}</g></g></g>`,
     secs: isLap ? LONG_S : trip.from + trip.secs - w.t,
   }
 }
@@ -95,14 +95,17 @@ const rolling = (ch: Art, w: Walker, trip: Trip, skip: number, hidden: ReadonlyS
 const standing = (ch: Art, w: Walker, skip: number, hidden: ReadonlySet<string>): Take => {
   const gone = w.t - w.since
   const loop = (frames: number[], begin: number): Reel => ({ frames, secs: (frames.length * skip) / FPS, begin, isLoop: true })
-  const rest = every((AFTER[1] - AFTER[0]) * 2, skip)
+  const [from, to] = wayOf(w.who).after
+  const rest = every(to - from + 1, skip).map(i => restOf(w.who, i))
   let reels: Reel[]
-  if (w.move === 'dizzy') reels = [loop(rest.map(i => pong(i, AFTER[0], AFTER[1])), -gone)]
+  if (w.move === 'dizzy') reels = [loop(rest, -gone)]
   else if (w.move === 'oops') {
-    const after = loop(rest.map(i => frameOf('oops', (FRAMES + i) / FPS)), 2 - gone)
-    reels = gone < 2 ? [{ frames: every(FRAMES, skip), secs: 2, begin: -gone, isLoop: false }, after] : [after]
+    const first = (to + 1) / FPS // the accident itself, once
+    const after = loop(rest, first - gone)
+    reels = gone < first ? [{ frames: every(to + 1, skip), secs: first, begin: -gone, isLoop: false }, after] : [after]
   } else reels = [loop(every(FRAMES, skip), -(gone % 2))]
-  const drawn = flick(ch, w.move === 'dizzy' ? 'oops' : w.move, hidden, reels)
+  const move = w.move === 'dizzy' ? 'oops' : w.move
+  const drawn = `<g transform="translate(${-feetOf(ch, move)} 0)">${flick(ch, move, hidden, reels)}</g>`
   let sway = ''
   if (w.move === 'surf' && swayOf(ch, w.W) > 1) {
     const [lo, hi] = roomFor(ch, 'surf', w.W)
@@ -134,11 +137,12 @@ const catchUp = (film: PetFilm, ch: Art, now: number): Walker => {
 }
 
 export const shootPet = (last: PetFilm | null, ask: Ask, ch: Art): PetFilm => {
-  const w = last === null ? createWalker(ask.W, 1 + (Math.floor(ask.now) % 99_991)) : catchUp(last, ch, ask.now)
+  const w = last === null ? createWalker(ask.W, 1 + (Math.floor(ask.now) % 99_991), ch.id) : catchUp(last, ch, ask.now)
   if (w.W !== ask.W) {
     w.W = ask.W
     w.trip = null
-    w.x = Math.max(Math.min(30, ask.W / 2), Math.min(ask.W - 30, w.x))
+    const [lo, hi] = edgesOf(w)
+    w.x = Math.max(lo, Math.min(hi, w.x))
   }
   w.helpers = ask.helpers
   act(w, ask.scene, ask.stamp)
@@ -157,4 +161,4 @@ export const shootPet = (last: PetFilm | null, ask: Ask, ch: Art): PetFilm => {
     lastsMs: Math.max(120, Math.round(made.secs * 1000)), from, seed: 0, look: JSON.stringify(ask.look), helpers: ask.helpers,
   }
 }
-export const isCrewStale = (film: PetFilm, ask: Ask) => ask.scene === 'crew' && optionsFor('crew', film.helpers) !== optionsFor('crew', ask.helpers)
+export const isCrewStale = (film: PetFilm, ask: Ask) => ask.scene === 'crew' && optionsFor('', 'crew', film.helpers) !== optionsFor('', 'crew', ask.helpers)

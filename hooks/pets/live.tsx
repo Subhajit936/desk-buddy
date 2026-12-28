@@ -2,7 +2,7 @@ import type { ClientSurface, RenderElement } from 'claude-code'
 
 import { boxes } from './player.mjs'
 import type { Art } from './player.mjs'
-import { FLOOR, STAGE, act, createWalker, paintBits, point, shotOf, step } from './walk'
+import { FLOOR, STAGE, act, createWalker, edgesOf, paintBits, point, shotOf, step } from './walk'
 import type { Shot, Walker } from './walk'
 
 export type LiveProps = { scene: string; stamp: number; ratio: number; helpers: number }
@@ -19,7 +19,7 @@ export const live = (ch: Art, props: LiveProps, surface: ClientSurface<LiveState
   const W = Math.max(120, surface.columns * CELL)
   let { state } = surface
   if (state === undefined) {
-    const made: LiveState = { w: createWalker(W, 1 + (Date.now() % 99_991)), props: { now: props }, frame: 0 }
+    const made: LiveState = { w: createWalker(W, 1 + (Date.now() % 99_991), ch.id), props: { now: props }, frame: 0 }
     state = made
     const { w } = made
     let last = Date.now()
@@ -54,7 +54,8 @@ export const live = (ch: Art, props: LiveProps, surface: ClientSurface<LiveState
   state.props.now = props
   if (w.W !== W) {
     w.W = W
-    w.x = Math.max(Math.min(30, W / 2), Math.min(W - Math.min(30, W / 2), w.x))
+    const [lo, hi] = edgesOf(w)
+    w.x = Math.max(lo, Math.min(hi, w.x))
     if (w.trip !== null) w.trip = null
   }
   w.helpers = props.helpers

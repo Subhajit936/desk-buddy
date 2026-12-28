@@ -6,9 +6,13 @@ import { isStale, shoot } from './film'
 import type { Film } from './film'
 import { meters, tone } from './meters'
 import { CLAUDE, findPet, petNames, shownPet, titleOf } from './pets/cast'
+import disco from './pets/disco.mjs'
+import kaku from './pets/kaku.mjs'
 import momo from './pets/momo.mjs'
+import type { Art } from './pets/player.mjs'
 import { isCrewStale, shootPet } from './pets/reel'
 import type { PetFilm } from './pets/reel'
+import wizard from './pets/wizard.mjs'
 import { ALT, SCENES } from './scenes'
 import type { Scene } from './scenes'
 import { FIRST, NAMES, TITLES, describe, isChoice, lookAt, readChoice, sample } from './when'
@@ -116,6 +120,7 @@ const measure = async ($: EngineInterface, withSize: boolean) => {
 // One roll of film for each app that takes pictures, as their widths differ.
 const films = new Map<string, Film>()
 const petFilms = new Map<string, PetFilm>()
+const ARTS: Record<string, Art> = { momo, disco, kaku, wizard }
 const turners = new Map<string, Timer>()
 
 const ask = ($: EngineInterface, act: 'pet' | 'feed') => update($, reel, (old): Reel => ({ ...old, act, actStamp: old.actStamp + 1 }))
@@ -172,7 +177,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'desk-buddy',
-      description: 'Choose where he lives (choose), set his place, time and weather (place beach, place mix, place off, time night, weather rain), choose who he is (pet momo, pet claude), or preview an action',
+      description: 'Choose where he lives (choose), set his place, time and weather (place beach, place mix, place off, time night, weather rain), choose who he is (pet momo, pet disco, pet kaku, pet oops, pet claude), or preview an action',
     })
     helping.clear()
     await recall($)
@@ -208,6 +213,9 @@ export const register: Register = on => {
         return { text: `${name === '' ? '' : `There is no "${name}". `}${now}\nPick one: /desk-buddy pet and a name: ${petNames()}.\nAdd "here" for this chat only.`, isTextDisplayOnly: true }
       }
       await update($, companion, (old): Companion => (isHere ? { ...old, here: id } : { id, here: null }))
+      // Clips start afresh, so nobody replays what was asked of someone else.
+      films.clear()
+      petFilms.clear()
       const isKept = isHere || (await $.store.set('pet', id).then(() => true, () => false))
       const hello = id === CLAUDE ? 'The little Claude is back.' : `${titleOf(id)} is here. /desk-buddy pet claude brings the little Claude back.`
       return { text: `${hello}${isHere ? ' In this chat only.' : isKept ? '' : ' It could not be saved, so new chats will not know.'}`, isTextDisplayOnly: true }
@@ -262,7 +270,7 @@ export const register: Register = on => {
 
   // A character that cannot be drawn makes room for the little Claude, in this chat.
   on('ui.fault', async ($, e, next) => {
-    if (e.element === 'momo') await update($, companion, (old): Companion => ({ ...old, here: CLAUDE }))
+    if (e.element in ARTS) await update($, companion, (old): Companion => ({ ...old, here: CLAUDE }))
     return next(e)
   })
 
@@ -275,8 +283,9 @@ export const register: Register = on => {
     const choice = current(seen)
     const now = isScene(scene) ? scene : 'idle'
     const who = shownPet(await read($, companion))
-    const isMomo = who === 'momo'
-    const alt = isMomo ? ALT[now].replace('Claude', titleOf(who)) : ALT[now]
+    const art = ARTS[who]
+    const isPet = art !== undefined
+    const alt = isPet ? ALT[now].replace('Claude', titleOf(who)) : ALT[now]
     // A browser tab on a cloud session calls itself the desktop, and cannot fetch
     // the live drawing: it gets clips as well.
     const isCloud = (await $.env.get('CLAUDE_CODE_REMOTE').catch(() => undefined)) === 'true'
@@ -291,14 +300,16 @@ export const register: Register = on => {
           {seen.isChoosing && picker($, { Box, Button, Text }, seen)}
           <Box mono width="100%" height={ROWS}>
             <Box width={list.length > 0 ? (isNarrow ? '80%' : '82%') : '100%'} height={ROWS}>
-              {!isMomo && (choice.place !== 'off' || (seen.old !== null && seen.old.choice.place !== 'off')) && Array.from({ length: strips }, (_, strip) => (
+              {!isPet && (choice.place !== 'off' || (seen.old !== null && seen.old.choice.place !== 'off')) && Array.from({ length: strips }, (_, strip) => (
                 <Box key={`land-${strip}-${strips}`} position="absolute" top={0} left={0} width="100%" height={ROWS}>
                   <Client key={`scenery-${strip}-${strips}`} module="./scenery.tsx" width="100%" height={ROWS} props={{ strip, strips, choice, old: seen.old, isBusy: now !== 'idle', ratio: RATIO }} />
                 </Box>
               ))}
-              {isMomo
-                ? <Client key="momo" module="./momo.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers }} />
-                : <Client key="pet" module="./pet.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, isWinter, ratio: RATIO, helpers, choice, old: seen.old }} />}
+              {who === 'momo' && <Client key="momo" module="./momo.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers }} />}
+              {who === 'disco' && <Client key="disco" module="./disco.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers }} />}
+              {who === 'kaku' && <Client key="kaku" module="./kaku.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers }} />}
+              {who === 'wizard' && <Client key="wizard" module="./wizard.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers }} />}
+              {!isPet && <Client key="pet" module="./pet.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, isWinter, ratio: RATIO, helpers, choice, old: seen.old }} />}
               {list.map(m => (
                 <Box position="absolute" top={0.15} right={0.5} display="none" hover={{ scope: `meter-${m.id}`, display: 'flex' }} flexDirection="column" paddingX={1.2} paddingY={0.3} backgroundColor="#33312E">
                   {m.lines.map((line, i) => (
@@ -339,13 +350,14 @@ const isEditor = e.surface === 'vscode'
     const W = Math.max(200, Math.min(1100, isEditor ? Math.round((columns * part * COLUMN_PX) / 40) * 40 : Math.floor((columns * part * APP_COLUMN_PX) / 20) * 20))
     const at = await $.clock.now()
     const want = { scene: now, stamp, isWinter, W, now: at, act, actStamp, look: lookAt(choice, at), helpers }
-    let film: Film | null = (isMomo ? petFilms : films).get(e.surface) ?? null
-    if (isMomo) want.look = null // the places behind him come later
-    if (film === null || isStale(film, want) || (isMomo && isCrewStale(film as PetFilm, want))) {
+    const filmKey = isPet ? `${e.surface} ${who}` : e.surface
+    let film: Film | null = (isPet ? petFilms : films).get(filmKey) ?? null
+    if (isPet) want.look = null // the places behind him come later
+    if (film === null || isStale(film, want) || (isPet && isCrewStale(film as PetFilm, want))) {
       let pet: PetFilm | null = null
       // Should a character's clip ever fail, the little Claude steps in.
-      if (isMomo) try { pet = shootPet(film as PetFilm | null, want, momo) } catch { film = null }
-      if (pet !== null) petFilms.set(e.surface, (film = pet))
+      if (isPet) try { pet = shootPet(film as PetFilm | null, want, art) } catch { film = null }
+      if (pet !== null) petFilms.set(filmKey, (film = pet))
       else films.set(e.surface, (film = shoot(film, want)))
       turners.get(e.surface)?.cancel()
       turners.set(e.surface, $.clock.after(film.lastsMs, () => void update($, reel, (old): Reel => ({ ...old, turns: old.turns + 1 }))))
