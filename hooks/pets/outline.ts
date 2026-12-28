@@ -74,8 +74,9 @@ export const inked = (ch: Art, part: number): string => {
   return out
 }
 
-const classOf = (c: number) => `${String.fromCharCode(97 + (c % 26))}${c < 26 ? '' : Math.floor(c / 26)}`
-export const styleOf = (ch: Art) => ch.c.map((c, i) => `.${classOf(i)}{fill:${c.slice(0, 7)}${c.length > 7 ? `;fill-opacity:${(Number.parseInt(c.slice(7), 16) / 255).toFixed(2)}` : ''}}`).join('')
+const LETTERS = 'abcdefghijklnopqrtuvwxyz' // m and s are taken by the scenery
+const classOf = (c: number) => `${LETTERS[c % LETTERS.length]}${c < LETTERS.length ? '' : Math.floor(c / LETTERS.length)}`
+export const styleOf = (ch: Art, shade: (color: string) => string) => ch.c.map((c, i) => `.${classOf(i)}{fill:${shade(c).slice(0, 7)}${c.length > 7 ? `;fill-opacity:${(Number.parseInt(c.slice(7), 16) / 255).toFixed(2)}` : ''}}`).join('')
 
 // Frame 0 again, standing still: without the lines and the dust of the way there.
 export const REST = -1

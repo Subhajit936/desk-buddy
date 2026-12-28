@@ -300,15 +300,20 @@ export const register: Register = on => {
           {seen.isChoosing && picker($, { Box, Button, Text }, seen)}
           <Box mono width="100%" height={ROWS}>
             <Box width={list.length > 0 ? (isNarrow ? '80%' : '82%') : '100%'} height={ROWS}>
-              {!isPet && (choice.place !== 'off' || (seen.old !== null && seen.old.choice.place !== 'off')) && Array.from({ length: strips }, (_, strip) => (
+              {(choice.place !== 'off' || (seen.old !== null && seen.old.choice.place !== 'off')) && Array.from({ length: strips }, (_, strip) => (
                 <Box key={`land-${strip}-${strips}`} position="absolute" top={0} left={0} width="100%" height={ROWS}>
-                  <Client key={`scenery-${strip}-${strips}`} module="./scenery.tsx" width="100%" height={ROWS} props={{ strip, strips, choice, old: seen.old, isBusy: now !== 'idle', ratio: RATIO }} />
+                  <Client key={`scenery-${strip}-${strips}`} module="./scenery.tsx" width="100%" height={ROWS} props={{ strip, strips, choice, old: seen.old, isBusy: isPet || now !== 'idle', ratio: RATIO }} />
                 </Box>
               ))}
-              {who === 'momo' && <Client key="momo" module="./momo.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers }} />}
-              {who === 'disco' && <Client key="disco" module="./disco.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers }} />}
-              {who === 'kaku' && <Client key="kaku" module="./kaku.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers }} />}
-              {who === 'wizard' && <Client key="wizard" module="./wizard.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers }} />}
+              {isPet && (choice.place !== 'off' || (seen.old !== null && seen.old.choice.place !== 'off')) && Array.from({ length: strips }, (_, strip) => (
+                <Box key={`sky-${strip}-${strips}`} position="absolute" top={0} left={0} width="100%" height={ROWS}>
+                  <Client key={`weather-${strip}-${strips}`} module="./weather.tsx" width="100%" height={ROWS} props={{ strip, strips, choice, old: seen.old, isBusy: true, ratio: RATIO }} />
+                </Box>
+              ))}
+              {who === 'momo' && <Client key="momo" module="./momo.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers, choice, old: seen.old }} />}
+              {who === 'disco' && <Client key="disco" module="./disco.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers, choice, old: seen.old }} />}
+              {who === 'kaku' && <Client key="kaku" module="./kaku.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers, choice, old: seen.old }} />}
+              {who === 'wizard' && <Client key="wizard" module="./wizard.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers, choice, old: seen.old }} />}
               {!isPet && <Client key="pet" module="./pet.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, isWinter, ratio: RATIO, helpers, choice, old: seen.old }} />}
               {list.map(m => (
                 <Box position="absolute" top={0.15} right={0.5} display="none" hover={{ scope: `meter-${m.id}`, display: 'flex' }} flexDirection="column" paddingX={1.2} paddingY={0.3} backgroundColor="#33312E">
@@ -352,7 +357,6 @@ const isEditor = e.surface === 'vscode'
     const want = { scene: now, stamp, isWinter, W, now: at, act, actStamp, look: lookAt(choice, at), helpers }
     const filmKey = isPet ? `${e.surface} ${who}` : e.surface
     let film: Film | null = (isPet ? petFilms : films).get(filmKey) ?? null
-    if (isPet) want.look = null // the places behind him come later
     if (film === null || isStale(film, want) || (isPet && isCrewStale(film as PetFilm, want))) {
       let pet: PetFilm | null = null
       // Should a character's clip ever fail, the little Claude steps in.

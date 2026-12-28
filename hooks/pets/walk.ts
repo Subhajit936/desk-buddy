@@ -18,6 +18,8 @@ export type Walker = {
   isOver: boolean; hopAt: number
   danceUntil: number; dizzyUntil: number; awakeUntil: number; restUntil: number; pokes: number; pokedAt: number
   bits: Bit[]; treat: { x: number; since: number } | null
+  afloat: number // how far the water carries him up
+  isBoat: boolean
 }
 
 export const STAGE = 80
@@ -121,7 +123,7 @@ export const createWalker = (W: number, seed = 7, who = 'momo'): Walker => ({
   x: Math.min(90, W / 2), y: 0, vx: 0, vy: 0, move: 'idle', since: 0, base: W / 2,
   trip: null, isFlying: false, isRolling: false, isWild: false, turn: 0, flip: false,
   held: null, cursor: null, trail: [], isOver: false, hopAt: -9,
-  danceUntil: 0, dizzyUntil: 0, awakeUntil: 0, restUntil: 5, pokes: 0, pokedAt: -9, bits: [], treat: null,
+  danceUntil: 0, dizzyUntil: 0, awakeUntil: 0, restUntil: 5, pokes: 0, pokedAt: -9, bits: [], treat: null, afloat: 0, isBoat: false,
 })
 
 const spray = (w: Walker, n: number, make: () => Partial<Bit>) => {
@@ -333,7 +335,13 @@ const turned = (options: Options, isFlipped: boolean) => {
 }
 const HOP_S = 0.28
 
+// On the water his head must still be on the stage, whatever he does.
 export const shotOf = (w: Walker, ch: Art, isStill = false): Shot => {
+  const s = poseOf(w, ch, isStill)
+  if (w.afloat <= 0 || w.held !== null || w.isFlying) return s
+  return { ...s, lift: Math.max(s.lift, Math.min(Math.round(w.afloat), Math.max(0, FLOOR - 1 - reachOf(ch, s.move).top))) }
+}
+const poseOf = (w: Walker, ch: Art, isStill: boolean): Shot => {
   const at = (move: string, isFlipped = false) => Math.round(w.x) - feetOf(ch, move) * (isFlipped ? -1 : 1)
   if (isStill) {
     const [lo, hi] = roomFor(ch, w.scene, w.W)
@@ -344,6 +352,8 @@ export const shotOf = (w: Walker, ch: Art, isStill = false): Shot => {
     // The drawing has its own hop in it: take that out, and hold him by the pointer.
     return { move: 'dance', frame, options: NONE, x: at('dance'), lift: Math.round(w.y + holds(ch, 'dance', frame).leftFoot.y) }
   }
+  // The boat does the going, and he enjoys the ride.
+  if (w.isBoat && (w.isFlying || w.trip !== null)) return { move: 'dance', frame: Math.floor(w.t * FPS) % FRAMES, options: NONE, x: at('dance'), lift: 0 }
   if (w.isFlying) return { move: 'run', frame: Math.floor(mod(w.turn, 2) * 24) % FRAMES, options: turned(NO_WIND, w.flip), x: at('run', w.flip), lift: Math.round(w.y) }
   if (w.trip !== null) return { move: 'run', frame: Math.floor(mod(rollAt(w.trip, w.t) + 1e-6, 2) * 24) % FRAMES, options: turned(NONE, w.trip.flip), x: at('run', w.trip.flip), lift: 0 }
   const move = w.move === 'dizzy' ? 'oops' : w.move

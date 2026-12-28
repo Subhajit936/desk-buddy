@@ -2,18 +2,21 @@
 // Each picture holds one thing he does. Most go round for ever, so nothing is sent
 // again until he does something else.
 import { ART } from '../art'
+import { backdrop } from '../clip'
+import { clockOf } from '../compose'
 import type { Ask, Film } from '../film'
-import { num } from '../svg'
+import { num, shape } from '../svg'
+import type { Look } from '../worlds/stage.mjs'
 import { FPS, FRAMES, stillFrame } from './player.mjs'
 import type { Art } from './player.mjs'
 import { REST, flick, sec, stillInk, styleOf } from './outline'
 import type { Reel } from './outline'
-import { FLOOR, STAGE, SWAY_S, act, createWalker, edgesOf, feed, feetOf, go, optionsFor, pat, progress, restOf, rollAt, roomFor, shotOf, step, swayOf, wayOf } from './walk'
+import { ROCK_S, board, boatRise, hull, isAboard, mast, riseOf, tint } from './place'
+import { FLOOR, STAGE, SWAY_S, act, createWalker, edgesOf, feed, feetOf, go, optionsFor, pat, progress, reachOf, restOf, rollAt, roomFor, shotOf, step, swayOf, wayOf } from './walk'
 import type { Trip, Walker } from './walk'
 
 export type PetFilm = Film & { helpers: number }
 
-// The apps refuse a picture past 131072 characters.
 const MOST = 125_000
 const LONG_S = 600
 const TICK = 1 / 30
@@ -51,7 +54,23 @@ const crumb = (w: Walker) => {
 
 type Take = { inside: string; secs: number }
 
-const rolling = (ch: Art, w: Walker, trip: Trip, skip: number, hidden: ReadonlySet<string>): Take => {
+// Up and down with the water.
+const rocking = (inside: string, at: (t: number) => number, t: number) => {
+  const ys = Array.from({ length: 13 }, (_, i) => -at(t + (i / 12) * ROCK_S))
+  return `<g transform="translate(0 ${num(ys[0] as number)})"><animateTransform attributeName="transform" type="translate" dur="${sec(ROCK_S)}" repeatCount="indefinite" values="${ys.map(y => `0 ${num(y)}`).join(';')}"/>${inside}</g>`
+}
+// He and whatever carries him, around the spot between his feet.
+const carried = (ch: Art, w: Walker, move: string, him: string, look: Look | null, t: number) => {
+  if (look === null || w.afloat <= 0 && !w.isBoat) return him
+  const room = Math.max(0, FLOOR - 1 - reachOf(ch, move).top)
+  const he = rocking(him, at => Math.min(room, riseOf(look, w.W, at)), t)
+  if (!isAboard(w)) return he
+  const from = boatRise(look, w.W, t)
+  const part = (list: [number, number, number, number, string][]) => rocking(shape(list.map(([x, y, a, b, c]) => [x - Math.round(w.x), y - FLOOR, a, b, c])), at => boatRise(look, w.W, at) - from, t)
+  return part(mast(w, look, t)) + he + part(hull(w, look, t))
+}
+
+const rolling = (ch: Art, w: Walker, trip: Trip, skip: number, hidden: ReadonlySet<string>, look: Look | null, t: number): Take => {
   const [lo, hi] = edgesOf(w)
   const record = (legs: readonly Trip[]) => {
     const frames: number[] = []
@@ -86,13 +105,16 @@ const rolling = (ch: Art, w: Walker, trip: Trip, skip: number, hidden: ReadonlyS
     reels.push({ frames: lap.frames, secs, begin: from, isLoop: true })
     turns = `<animateTransform attributeName="transform" type="scale" calcMode="discrete" begin="${sec(from)}" dur="${sec(secs)}" repeatCount="indefinite" values="${side(out.flip)};${side(!out.flip)}"/>`
   } else first.frames.push(REST) // the end of a trip is upright, with the wind gone
+  const going = w.isBoat
+    ? `<g transform="translate(${-feetOf(ch, 'dance')} 0)">${flick(ch, 'dance', hidden, [{ frames: every(FRAMES, skip), secs: 2, begin: -(w.t % 2), isLoop: true }])}</g>`
+    : `<g transform="scale(${side(trip.flip)})">${turns}<g transform="translate(${-feetOf(ch, 'run')} 0)">${flick(ch, 'run', hidden, reels)}</g></g>`
   return {
-    inside: `<g transform="translate(${num(w.x)} ${FLOOR})">${slides}<g transform="scale(${side(trip.flip)})">${turns}<g transform="translate(${-feetOf(ch, 'run')} 0)">${flick(ch, 'run', hidden, reels)}</g></g></g>`,
+    inside: `<g transform="translate(${num(w.x)} ${FLOOR})">${slides}${carried(ch, w, w.isBoat ? 'dance' : 'run', going, look, t)}</g>`,
     secs: isLap ? LONG_S : trip.from + trip.secs - w.t,
   }
 }
 
-const standing = (ch: Art, w: Walker, skip: number, hidden: ReadonlySet<string>): Take => {
+const standing = (ch: Art, w: Walker, skip: number, hidden: ReadonlySet<string>, look: Look | null, t: number): Take => {
   const gone = w.t - w.since
   const loop = (frames: number[], begin: number): Reel => ({ frames, secs: (frames.length * skip) / FPS, begin, isLoop: true })
   const [from, to] = wayOf(w.who).after
@@ -114,18 +136,46 @@ const standing = (ch: Art, w: Walker, skip: number, hidden: ReadonlySet<string>)
     sway = slide(Array.from({ length: 33 }, (_, i) => mid + wide * Math.sin((i / 32) * Math.PI * 2)), SWAY_S, -(gone % SWAY_S), true)
   }
   const until = w.move === 'dizzy' ? w.dizzyUntil : w.move === 'dance' ? w.danceUntil : w.move === 'idle' && w.scene !== 'think' ? w.restUntil : w.t + LONG_S
-  return { inside: `<g transform="translate(${num(w.x)} ${FLOOR})">${sway}${drawn}</g>`, secs: until - w.t }
+  return { inside: `<g transform="translate(${num(w.x)} ${FLOOR})">${sway}${carried(ch, w, move, drawn, look, t)}</g>`, secs: until - w.t }
 }
 
-const develop = (ch: Art, w: Walker, skip: number) => {
+const develop = (ch: Art, w: Walker, skip: number, look: Look | null, t: number) => {
   const { options } = shotOf(w, ch)
   const hidden = new Set(Object.entries(options.swap ?? {}).filter(([, to]) => to === null).map(([name]) => name))
-  const take = w.trip === null ? standing(ch, w, skip, hidden) : rolling(ch, w, w.trip, skip, hidden)
+  const take = w.trip === null ? standing(ch, w, skip, hidden, look, t) : rolling(ch, w, w.trip, skip, hidden, look, t)
   const calm = shotOf(w, ch, true)
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w.W} ${STAGE}"><style>.st{display:none}@media(prefers-reduced-motion:reduce){.mv{display:none}.st{display:inline}}${styleOf(ch)}</style>` +
-    `<g class="mv">${crumb(w)}${take.inside}${specks(w)}</g><g class="st"><g transform="translate(${calm.x} ${FLOOR})">${stillInk(ch, calm.move, stillFrame(ch, calm.move), hidden)}</g></g></svg>`
-  return { svg, secs: take.secs }
+  const boat = (list: [number, number, number, number, string][]) => shape(list)
+  const inside =
+    `<style>.st{display:none}@media(prefers-reduced-motion:reduce){.mv{display:none}.st{display:inline}}${styleOf(ch, tint(look))}</style>` +
+    `<g class="mv">${crumb(w)}${take.inside}${specks(w)}</g><g class="st">${boat(mast(w, look, t))}<g transform="translate(${calm.x} ${FLOOR - calm.lift})">${stillInk(ch, calm.move, stillFrame(ch, calm.move), hidden)}</g>${boat(hull(w, look, t))}</g>`
+  return { inside, secs: take.secs }
+}
+
+const SCENE = '<style>.s{display:none}@media(prefers-reduced-motion:reduce){.m{display:none}.s{display:inline}}</style>'
+const wrap = (W: number, inside: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${STAGE}">${inside}</svg>`
+const TAIL_S = 2 // a new picture takes a moment to arrive
+
+// He and the place, in one picture: these apps do not lay one over another. He comes
+// first, and the place moves for as long as there is room.
+const merge = (ch: Art, w: Walker, look: Look, now: number) => {
+  const t = clockOf(now)
+  const takes = new Map<number, ReturnType<typeof develop>>()
+  const him = (skip: number) => {
+    let take = takes.get(skip)
+    if (take === undefined) takes.set(skip, (take = develop(ch, w, skip, look, t)))
+    return take
+  }
+  // How long the place moves, how much detail it may lose, and the least smooth he may get for it.
+  for (const [secs, rough, worst] of [[8, 1, 2], [4, 4, 3], [0.4, 4, 8]] as const) {
+    const land = backdrop(look, w.W, t, secs + (secs > 1 ? TAIL_S : 0), true, rough)
+    const room = MOST - land.behind.length - land.front.length - SCENE.length - 200
+    for (const skip of [1, 2, 2.4, 3, 4, 6, 8]) {
+      if (skip > worst) break
+      const take = him(skip)
+      if (take.inside.length <= room || skip === 8) return { svg: wrap(w.W, SCENE + land.behind + take.inside + land.front), secs: Math.min(take.secs, secs > 1 ? secs : LONG_S) }
+    }
+  }
+  return { svg: wrap(w.W, him(8).inside), secs: 5 }
 }
 
 const catchUp = (film: PetFilm, ch: Art, now: number): Walker => {
@@ -150,12 +200,19 @@ export const shootPet = (last: PetFilm | null, ask: Ask, ch: Art): PetFilm => {
     if (ask.act === 'pet') pat(w)
     if (ask.act === 'feed') feed(w)
   }
+  const t = clockOf(ask.now)
+  board(w, ask.look, t)
   // Lets him decide what to do now.
   step(w, ch, 0.001)
   const from = JSON.stringify(w)
   // As smooth as fits: 24 pictures a second, or else 12, 10 or 8.
-  let made = develop(ch, w, 1)
-  for (const skip of [2, 2.4, 3, 4]) if (made.svg.length > MOST) made = develop(ch, w, skip)
+  let made = { svg: '', secs: 0 }
+  if (ask.look !== null) made = merge(ch, w, ask.look, ask.now)
+  else for (const skip of [1, 2, 2.4, 3, 4]) {
+    const him = develop(ch, w, skip, null, t)
+    made = { svg: wrap(w.W, him.inside), secs: him.secs }
+    if (made.svg.length <= MOST) break
+  }
   return {
     svg: made.svg, scene: ask.scene, W: ask.W, H: STAGE, stamp: ask.stamp, actStamp: ask.actStamp, isWinter: ask.isWinter, madeAt: ask.now,
     lastsMs: Math.max(120, Math.round(made.secs * 1000)), from, seed: 0, look: JSON.stringify(ask.look), helpers: ask.helpers,

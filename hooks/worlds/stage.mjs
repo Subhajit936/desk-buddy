@@ -81,4 +81,6 @@ const d=live(h,k);if(here){desert.wear(d);return}headWrap.draw(d,d.po);if(storm)
 const lampAt=h=>storm&&isN&&isThere(h)?[h.x-7+4*sn(t/T*TAU*5),H-15]:null;
 const weather=h=>{const k={...c,X:h.x,fy:H-h.lift,lamp:name==='north'?lampAt(h):c.lamp};
 if(wx!=='clear'&&!isSea&&!place.ownClouds?.(c))rainClouds.draw(k);if(wet)place.over?.(k);if(wet&&!isSea&&!cold)rain.draw(k);place.front?.(k)};
-return{sky,land,near:()=>{if(isOpen)near()},mood,behind,wear,weather,raise,isNight:isN,floor:isOpen?12:isSea?4:0,isRiding:name==='desert'&&desert.rides(c),mark:c.X0}};
+// The boat alone, for passengers who come in their own clothes.
+const carry=(h,part)=>{if(!isOpen)return;const b={...c,X:h.x,fy:H-h.raise,R,put};if(part==='mast'){boat.draw(b,'mast');return}if(isN&&!wet)boatLantern.draw(b);boat.draw(b,'hull');if(storm)boatSpray.draw(b)};
+return{carry,sky,land,near:()=>{if(isOpen)near()},mood,behind,wear,weather,raise,isNight:isN,floor:isOpen?12:isSea?4:0,isRiding:name==='desert'&&desert.rides(c),mark:c.X0}};
