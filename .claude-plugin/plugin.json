@@ -1,7 +1,7 @@
 {
   "name": "desk-buddy",
-  "version": "0.5.1",
-  "description": "A little pixel Claude above your message box that acts out what Claude is doing, with live bars for your 5-hour limit, context and weekly limit",
+  "version": "0.6.0",
+  "description": "A little pixel Claude above your message box that acts out what Claude is doing, with live bars for your 5-hour limit, context and weekly limit. Or pick Momo, Disco, Kaku or Oops instead",
   "author": { "name": "Sam", "url": "https://github.com/Subhajit936" },
   "homepage": "https://github.com/Subhajit936/desk-buddy",
   "repository": "https://github.com/Subhajit936/desk-buddy",

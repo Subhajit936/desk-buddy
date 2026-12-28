@@ -2,6 +2,8 @@
 
 **A little pixel Claude that lives above your message box, acts out what Claude is doing, and shows how much of your limits you have left.**
 
+New: pick [one of four other characters](#pick-your-character) instead.
+
 For the Claude desktop app, VS Code, and Claude Code in the browser. Free, open source, and it sends nothing anywhere.
 
 ![Desk Buddy acting out Claude's work: waiting, thinking, reading, writing code, running commands, searching, browsing, using apps and finishing](docs/tour.gif)
@@ -29,6 +31,28 @@ The desktop app greets you with a charming little character, and then he disappe
 ![Twelve of his actions: thinking, reading, writing, running, searching, browsing, helper agents, apps, asking, finished, error and asleep](docs/actions.png)
 
 The thirteenth is waiting for you: he strolls about, waves, hops and sits down. With the scenery off, in December and January he has a snowman, falling snow and a Santa hat. When helper agents are at work, there is one small Claude for each, up to fifteen.
+
+## Pick your character
+
+![Momo, Disco, Kaku and Oops, each at work in a different place](docs/characters.gif)
+
+The little Claude is there from the start. To switch, type one of these into the message box and press Enter:
+
+| Type | Who comes | Good to know |
+|---|---|---|
+| `/desk-buddy pet momo` | **Momo**, a chubby dumpling | Cartwheels from place to place |
+| `/desk-buddy pet disco` | **Disco**, with big hair and headphones | Gets around on roller skates |
+| `/desk-buddy pet kaku` | **Kaku**, in a woolly cap | Never far from his tea |
+| `/desk-buddy pet oops` | **Oops**, a wizard | Keeps losing his hat |
+| `/desk-buddy pet claude` | **The little Claude** | Brings him back |
+
+- **It's remembered.** New chats start with the character you picked. Chats that are already open stay as they are.
+- **Only for this chat?** Add `here`: `/desk-buddy pet momo here`.
+- **Forgot the names?** `/desk-buddy pet` lists them.
+
+All four act out everything Claude does, live in all nine places, and can be clicked, dragged and thrown. For now the outfits belong to the little Claude, and the others show up to three small helpers.
+
+> **Coming soon: custom characters.** You'll be able to bring a character of your own.
 
 ## Nine places to be
 
@@ -154,6 +178,8 @@ To see an action whenever you like, type `/desk-buddy surf`, or use: `idle`, `th
 | `hooks/compose.ts` | Puts the scenery, him and the weather in the right order |
 | `hooks/scenery.tsx` | The live scenery behind him, for the desktop app |
 | `hooks/clip.ts` | The same scenery as part of a clip |
+| `hooks/pets/` | The four other characters: their drawings, how they move, and their clips |
+| `hooks/mend.ts`, `hooks/pace.ts` | Bring a drawing back if the app takes it down, and draw less on a busy computer |
 | `hooks/when.ts` | Which place, hour and weather it is, from the clock alone |
 
 Run the checks from the project folder:

@@ -42,6 +42,20 @@ About five minutes, in the Claude desktop app's Code tab. None of it uses any Cl
 | 8 | Type `/desk-buddy place mix`, then start a new chat | The new chat shows the same place |
 | 9 | Type `/desk-buddy place off` | Just him, as before |
 
+## The other characters
+
+About three minutes, in the desktop app or VS Code. None of it uses any Claude usage.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Type `/desk-buddy pet momo` | Momo in place of the little Claude |
+| 2 | Type `/desk-buddy run`, then `/desk-buddy surf` | Momo cartwheels both ways, then surfs |
+| 3 | Do the same with `pet disco`, `pet kaku` and `pet oops` | Skating, shuffling, and a wizard chasing his hat |
+| 4 | Type `/desk-buddy place open` | A little boat carries the character |
+| 5 | In the desktop app, click, drag and throw the character | A dance with hearts, then a bouncy landing |
+| 6 | Start a new chat | The same character is there |
+| 7 | Type `/desk-buddy pet claude` | The little Claude is back |
+
 ## Send back
 
 - Which numbers passed and which failed
