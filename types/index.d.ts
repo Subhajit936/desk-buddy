@@ -4,6 +4,8 @@ export type Choice = { place: string; time: string; weather: string }
 export type Outlook = { everywhere: Choice; here: Choice | null; old: { choice: Choice; until: number } | null; isChoosing: boolean; trying: Choice | null }
 // What a button last asked of him, and how many clips have run out.
 export type Reel = { act: 'pet' | 'feed' | null; actStamp: number; turns: number }
+// How often the drawings were made anew after the app took them down, and whether they are down now.
+export type Mend = { round: number; isDown: boolean }
 export type Usage = {
   now: number
   limits: { kind: string; percent: number; resetsAt: number | null }[]
@@ -15,6 +17,6 @@ export type Usage = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'desk-buddy': { buddy: Buddy; usage: Usage; reel: Reel; outlook: Outlook }
+    'desk-buddy': { buddy: Buddy; usage: Usage; reel: Reel; outlook: Outlook; mend: Mend }
   }
 }

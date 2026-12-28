@@ -1,9 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Buddy, Choice, Outlook, Reel, Usage } from '../types'
+import type { Buddy, Choice, Mend, Outlook, Reel, Usage } from '../types'
 import { isStale, shoot } from './film'
 import type { Film } from './film'
+import { WELL, keyOf, waitFor } from './mend'
 import { meters, tone } from './meters'
 import { ALT, SCENES } from './scenes'
 import type { Scene } from './scenes'
@@ -12,6 +13,9 @@ import { FIRST, NAMES, TITLES, describe, isChoice, lookAt, readChoice, sample } 
 const buddy = atom({ plugin: 'desk-buddy', key: 'buddy' } as const, { scene: 'idle', isWinter: false, stamp: 0, helpers: 0 })
 const outlook = atom({ plugin: 'desk-buddy', key: 'outlook' } as const, { everywhere: FIRST, here: null, old: null, isChoosing: false, trying: null })
 const current = (o: Outlook): Choice => o.trying ?? o.here ?? o.everywhere
+
+// Whether the app has taken his drawings down, and how often they were made anew.
+const mend = atom({ plugin: 'desk-buddy', key: 'mend' } as const, WELL)
 
 const NONE: Usage = { now: 0, limits: [], tokens: null, window: null, limitTokens: null, compactAt: null }
 const reel = atom({ plugin: 'desk-buddy', key: 'reel' } as const, { act: null, actStamp: 0, turns: 0 })
@@ -64,6 +68,7 @@ const crewSize = () => (isTurn ? Math.max(1, helping.size) : helping.size)
 let shownAt = 0
 let isTurn = false
 let wait: Timer | undefined
+let mending: Timer | undefined
 let rest: Timer | undefined
 
 const put = async ($: EngineInterface, scene: Scene) => {
@@ -231,6 +236,19 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // The app took a drawing down, as it does when a busy computer keeps it waiting for
+  // two seconds. All of them go together, so all are drawn anew after a moment.
+  on('ui.fault', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (mending === undefined) {
+      mending = $.clock.after(waitFor(await $.clock.now()), () => {
+        mending = undefined
+        void update($, mend, (old): Mend => ({ round: old.round + 1, isDown: false }))
+      })
+      await update($, mend, (old): Mend => ({ ...old, isDown: true }))
+    }
+    return next(e)
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     // The terminal's cells are too coarse, and a survey owns the band while it is up.
     if (e.surface === 'terminal' || e.props.hasSurvey) return next(e)
@@ -248,17 +266,18 @@ export const register: Register = on => {
       // A narrow pane has room for the numbers alone.
       const isNarrow = e.props.bodyColumns < 84
       const strips = stripsFor(e.props.bodyColumns)
+      const { round, isDown } = await read($, mend)
       return (
         <Box width="100%" flexDirection="column">
           {seen.isChoosing && picker($, { Box, Button, Text }, seen)}
           <Box mono width="100%" height={ROWS}>
             <Box width={list.length > 0 ? (isNarrow ? '80%' : '82%') : '100%'} height={ROWS}>
-              {(choice.place !== 'off' || (seen.old !== null && seen.old.choice.place !== 'off')) && Array.from({ length: strips }, (_, strip) => (
+              {!isDown && (choice.place !== 'off' || (seen.old !== null && seen.old.choice.place !== 'off')) && Array.from({ length: strips }, (_, strip) => (
                 <Box key={`land-${strip}-${strips}`} position="absolute" top={0} left={0} width="100%" height={ROWS}>
-                  <Client key={`scenery-${strip}-${strips}`} module="./scenery.tsx" width="100%" height={ROWS} props={{ strip, strips, choice, old: seen.old, isBusy: now !== 'idle', ratio: RATIO }} />
+                  <Client key={keyOf(`scenery-${strip}-${strips}`, round)} module="./scenery.tsx" width="100%" height={ROWS} props={{ strip, strips, choice, old: seen.old, isBusy: now !== 'idle', ratio: RATIO }} />
                 </Box>
               ))}
-              <Client key="pet" module="./pet.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, isWinter, ratio: RATIO, helpers, choice, old: seen.old }} />
+              {!isDown && <Client key={keyOf('pet', round)} module="./pet.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, isWinter, ratio: RATIO, helpers, choice, old: seen.old }} />}
               {list.map(m => (
                 <Box position="absolute" top={0.15} right={0.5} display="none" hover={{ scope: `meter-${m.id}`, display: 'flex' }} flexDirection="column" paddingX={1.2} paddingY={0.3} backgroundColor="#33312E">
                   {m.lines.map((line, i) => (
