@@ -3,6 +3,7 @@ import type { ClientModule, RenderElement } from 'claude-code'
 import { clockOf } from './compose'
 import { weatherIn } from './pets/place'
 import type { SceneryProps } from './scenery'
+import { createPace, isDue } from './pace'
 import { viewAt } from './when'
 
 const CELL = 8
@@ -16,10 +17,12 @@ const Weather: ClientModule<SceneryProps, { frame: number }> = (props, surface) 
   const W = Math.max(120, surface.columns * CELL)
   if (surface.state === undefined) {
     let count = 0
+    const pace = createPace(Date.now())
     surface.every(32, () => {
       count += 1
+      const isTime = isDue(pace, Date.now(), 32)
       if (surface.isMotionReduced ? count % 60 !== 0 : !surface.isWindowFocused && count % 10 !== 0) return
-      surface.setState({ frame: count })
+      if (isTime) surface.setState({ frame: count })
     })
     surface.setState({ frame: 0 })
   }

@@ -1,9 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Buddy, Choice, Companion, Outlook, Reel, Usage } from '../types'
+import type { Buddy, Choice, Companion, Mend, Outlook, Reel, Usage } from '../types'
 import { isStale, shoot } from './film'
 import type { Film } from './film'
+import { WELL, isHopeless, keyOf, waitFor } from './mend'
 import { meters, tone } from './meters'
 import { CLAUDE, findPet, petNames, shownPet, titleOf } from './pets/cast'
 import disco from './pets/disco.mjs'
@@ -23,6 +24,9 @@ const current = (o: Outlook): Choice => o.trying ?? o.here ?? o.everywhere
 
 // Who is on show: in every chat, and in this one only. The little Claude unless told otherwise.
 const companion = atom({ plugin: 'desk-buddy', key: 'companion' } as const, { id: CLAUDE, here: null })
+
+// Whether the app has taken his drawings down, and how often they were made anew.
+const mend = atom({ plugin: 'desk-buddy', key: 'mend' } as const, WELL)
 
 const NONE: Usage = { now: 0, limits: [], tokens: null, window: null, limitTokens: null, compactAt: null }
 const reel = atom({ plugin: 'desk-buddy', key: 'reel' } as const, { act: null, actStamp: 0, turns: 0 })
@@ -75,6 +79,7 @@ const crewSize = () => (isTurn ? Math.max(1, helping.size) : helping.size)
 let shownAt = 0
 let isTurn = false
 let wait: Timer | undefined
+let mending: Timer | undefined
 let rest: Timer | undefined
 
 const put = async ($: EngineInterface, scene: Scene) => {
@@ -268,9 +273,19 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // A character that cannot be drawn makes room for the little Claude, in this chat.
-  on('ui.fault', async ($, e, next) => {
-    if (e.element in ARTS) await update($, companion, (old): Companion => ({ ...old, here: CLAUDE }))
+  // The app took a drawing down, as it does when a busy computer keeps it waiting for
+  // two seconds. All of them go together, so all are drawn anew after a moment.
+  on('ui.fault', { component: 'AbovePrompt' }, async ($, e, next) => {
+    // One that fails again and again makes room for the little Claude, in this chat.
+    const name = e.element.split('~')[0] as string
+    if (name in ARTS && isHopeless()) await update($, companion, (old): Companion => ({ ...old, here: CLAUDE }))
+    if (mending === undefined) {
+      mending = $.clock.after(waitFor(await $.clock.now()), () => {
+        mending = undefined
+        void update($, mend, (old): Mend => ({ round: old.round + 1, isDown: false }))
+      })
+      await update($, mend, (old): Mend => ({ ...old, isDown: true }))
+    }
     return next(e)
   })
 
@@ -295,26 +310,27 @@ export const register: Register = on => {
       // A narrow pane has room for the numbers alone.
       const isNarrow = e.props.bodyColumns < 84
       const strips = stripsFor(e.props.bodyColumns)
+      const { round, isDown } = await read($, mend)
       return (
         <Box width="100%" flexDirection="column">
           {seen.isChoosing && picker($, { Box, Button, Text }, seen)}
           <Box mono width="100%" height={ROWS}>
             <Box width={list.length > 0 ? (isNarrow ? '80%' : '82%') : '100%'} height={ROWS}>
-              {(choice.place !== 'off' || (seen.old !== null && seen.old.choice.place !== 'off')) && Array.from({ length: strips }, (_, strip) => (
+              {!isDown && (choice.place !== 'off' || (seen.old !== null && seen.old.choice.place !== 'off')) && Array.from({ length: strips }, (_, strip) => (
                 <Box key={`land-${strip}-${strips}`} position="absolute" top={0} left={0} width="100%" height={ROWS}>
-                  <Client key={`scenery-${strip}-${strips}`} module="./scenery.tsx" width="100%" height={ROWS} props={{ strip, strips, choice, old: seen.old, isBusy: isPet || now !== 'idle', ratio: RATIO }} />
+                  <Client key={keyOf(`scenery-${strip}-${strips}`, round)} module="./scenery.tsx" width="100%" height={ROWS} props={{ strip, strips, choice, old: seen.old, isBusy: isPet || now !== 'idle', ratio: RATIO }} />
                 </Box>
               ))}
-              {isPet && (choice.place !== 'off' || (seen.old !== null && seen.old.choice.place !== 'off')) && Array.from({ length: strips }, (_, strip) => (
+              {isPet && !isDown && (choice.place !== 'off' || (seen.old !== null && seen.old.choice.place !== 'off')) && Array.from({ length: strips }, (_, strip) => (
                 <Box key={`sky-${strip}-${strips}`} position="absolute" top={0} left={0} width="100%" height={ROWS}>
-                  <Client key={`weather-${strip}-${strips}`} module="./weather.tsx" width="100%" height={ROWS} props={{ strip, strips, choice, old: seen.old, isBusy: true, ratio: RATIO }} />
+                  <Client key={keyOf(`weather-${strip}-${strips}`, round)} module="./weather.tsx" width="100%" height={ROWS} props={{ strip, strips, choice, old: seen.old, isBusy: true, ratio: RATIO }} />
                 </Box>
               ))}
-              {who === 'momo' && <Client key="momo" module="./momo.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers, choice, old: seen.old }} />}
-              {who === 'disco' && <Client key="disco" module="./disco.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers, choice, old: seen.old }} />}
-              {who === 'kaku' && <Client key="kaku" module="./kaku.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers, choice, old: seen.old }} />}
-              {who === 'wizard' && <Client key="wizard" module="./wizard.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers, choice, old: seen.old }} />}
-              {!isPet && <Client key="pet" module="./pet.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, isWinter, ratio: RATIO, helpers, choice, old: seen.old }} />}
+              {who === 'momo' && !isDown && <Client key={keyOf('momo', round)} module="./momo.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers, choice, old: seen.old }} />}
+              {who === 'disco' && !isDown && <Client key={keyOf('disco', round)} module="./disco.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers, choice, old: seen.old }} />}
+              {who === 'kaku' && !isDown && <Client key={keyOf('kaku', round)} module="./kaku.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers, choice, old: seen.old }} />}
+              {who === 'wizard' && !isDown && <Client key={keyOf('wizard', round)} module="./wizard.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers, choice, old: seen.old }} />}
+              {!isPet && !isDown && <Client key={keyOf('pet', round)} module="./pet.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, isWinter, ratio: RATIO, helpers, choice, old: seen.old }} />}
               {list.map(m => (
                 <Box position="absolute" top={0.15} right={0.5} display="none" hover={{ scope: `meter-${m.id}`, display: 'flex' }} flexDirection="column" paddingX={1.2} paddingY={0.3} backgroundColor="#33312E">
                   {m.lines.map((line, i) => (

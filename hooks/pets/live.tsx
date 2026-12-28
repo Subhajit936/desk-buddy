@@ -1,6 +1,7 @@
 import type { ClientSurface, RenderElement } from 'claude-code'
 
 import { clockOf } from '../compose'
+import { createPace, isDue } from '../pace'
 import { SWEEP, sweepAt, viewAt } from '../when'
 import type { Choice } from '../when'
 import { board, hull, mast, over, tint } from './place'
@@ -35,14 +36,17 @@ export const live = (ch: Art, props: LiveProps, surface: ClientSurface<LiveState
     const { w } = made
     let last = Date.now()
     let count = 0
+    const pace = createPace(last)
     let shown = ''
     surface.every(16, () => {
       count += 1
+      const isTime = isDue(pace, Date.now(), 16)
       if (surface.isMotionReduced) return
       // Nobody looking: fewer pictures, at the same pace.
       if (!surface.isWindowFocused && count % 6 !== 0) return
+      if (!isTime) return
       const now = Date.now()
-      let left = Math.min(0.2, (now - last) / 1000)
+      let left = Math.min(0.4, (now - last) / 1000)
       last = now
       const look = placeOf(made.props.now, now, w)
       board(w, look, clockOf(now))

@@ -1,6 +1,7 @@
 import type { ClientModule, RenderElement } from 'claude-code'
 
 import { clockOf, paintHim, visit } from './compose'
+import { createPace, isDue } from './pace'
 import { SWEEP, sweepAt, viewAt } from './when'
 import type { Choice } from './when'
 import { clamp, create, pointer, step } from './world'
@@ -32,16 +33,19 @@ const Pet: ClientModule<PetProps, State> = (props, surface) => {
     state = made
     let last = Date.now()
     let count = 0
+    const pace = createPace(last)
     surface.every(16, () => {
       const now = Date.now()
-      const dt = clamp((now - last) / 1000, 0.004, 0.05)
-      last = now
       count += 1
+      const isTime = isDue(pace, now, 16)
       if (surface.isMotionReduced) return
       // Nobody looking: rest, and spare the battery.
-      if (!surface.isWindowFocused && count % 6 !== 0) return
+      if (!surface.isWindowFocused && count % 6 !== 0) { last = now; return }
+      if (!isTime) return
       visit(made.w, placeOf(made.props.now, now, made.w), clockOf(now))
-      step(made.w, dt)
+      // A late picture catches up in small steps, so he keeps his speed.
+      for (let left = clamp((now - last) / 1000, 0.004, 0.4); left > 0; left -= 0.05) step(made.w, Math.max(0.004, Math.min(0.05, left)))
+      last = now
       surface.setState({ ...made, frame: count })
     })
     surface.onPointer(e => pointer(made.w, e.type, (e.fine?.x ?? e.x + 0.5) * CELL, (e.fine?.y ?? e.y + 0.5) * CELL * made.props.now.ratio))
