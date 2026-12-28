@@ -2,8 +2,8 @@ export type Buddy = { scene: string; isWinter: boolean; stamp: number; helpers: 
 // Which place, hour and weather to show: for every chat, for this one only, and what it was just before.
 export type Choice = { place: string; time: string; weather: string }
 export type Outlook = { everywhere: Choice; here: Choice | null; old: { choice: Choice; until: number } | null; isChoosing: boolean; trying: Choice | null }
-// Who is on show above the message box.
-export type Companion = { id: string }
+// Who is on show above the message box: in every chat, and in this one only.
+export type Companion = { id: string; here: string | null }
 // What a button last asked of him, and how many clips have run out.
 export type Reel = { act: 'pet' | 'feed' | null; actStamp: number; turns: number }
 export type Usage = {

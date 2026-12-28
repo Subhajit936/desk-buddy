@@ -5,6 +5,7 @@ import type { Buddy, Choice, Companion, Outlook, Reel, Usage } from '../types'
 import { isStale, shoot } from './film'
 import type { Film } from './film'
 import { meters, tone } from './meters'
+import { CLAUDE, findPet, petNames, shownPet, titleOf } from './pets/cast'
 import momo from './pets/momo.mjs'
 import { isCrewStale, shootPet } from './pets/reel'
 import type { PetFilm } from './pets/reel'
@@ -16,8 +17,8 @@ const buddy = atom({ plugin: 'desk-buddy', key: 'buddy' } as const, { scene: 'id
 const outlook = atom({ plugin: 'desk-buddy', key: 'outlook' } as const, { everywhere: FIRST, here: null, old: null, isChoosing: false, trying: null })
 const current = (o: Outlook): Choice => o.trying ?? o.here ?? o.everywhere
 
-// Who is on show. For now in this chat only, and the little Claude unless told otherwise.
-const companion = atom({ plugin: 'desk-buddy', key: 'companion' } as const, { id: 'claude' })
+// Who is on show: in every chat, and in this one only. The little Claude unless told otherwise.
+const companion = atom({ plugin: 'desk-buddy', key: 'companion' } as const, { id: CLAUDE, here: null })
 
 const NONE: Usage = { now: 0, limits: [], tokens: null, window: null, limitTokens: null, compactAt: null }
 const reel = atom({ plugin: 'desk-buddy', key: 'reel' } as const, { act: null, actStamp: 0, turns: 0 })
@@ -126,6 +127,11 @@ const recall = async ($: EngineInterface) => {
   if (isChoice(kept)) await update($, outlook, (old): Outlook => ({ ...old, everywhere: kept, isChoosing: false, trying: null }))
   else if (isAsked) await update($, outlook, (old): Outlook => ({ ...old, isChoosing: true }))
 }
+// Who was picked before. Nobody picked, or nobody known, is the little Claude.
+const recallPet = async ($: EngineInterface) => {
+  const kept = await $.store.get('pet')
+  await update($, companion, (old): Companion => ({ id: typeof kept === 'string' ? kept : CLAUDE, here: old.here ?? null }))
+}
 // Answered in another window: no need to ask here as well.
 const settled = async ($: EngineInterface) => {
   const { isChoosing, trying } = await read($, outlook)
@@ -166,10 +172,11 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'desk-buddy',
-      description: 'Choose where he lives (choose), set his place, time and weather (place beach, place mix, place off, time night, weather rain), or preview an action',
+      description: 'Choose where he lives (choose), set his place, time and weather (place beach, place mix, place off, time night, weather rain), choose who he is (pet momo, pet claude), or preview an action',
     })
     helping.clear()
     await recall($)
+    await recallPet($).catch(() => {})
     if (!isTurn) await show($, 'idle', true)
     measure($, true).catch(() => {})
     // Keeps "resets in" honest while nothing else is happening.
@@ -191,10 +198,19 @@ export const register: Register = on => {
     const seen = await read($, outlook)
     const now = current(seen)
     if (word === 'pet' || word.startsWith('pet ')) {
-      const id = word.slice(4).trim()
-      if (id !== 'momo' && id !== 'claude') return { text: 'Try /desk-buddy pet momo, or /desk-buddy pet claude to go back. In this chat only.', isTextDisplayOnly: true }
-      await update($, companion, (): Companion => ({ id }))
-      return { text: id === 'momo' ? 'Momo is here, in this chat only. /desk-buddy pet claude brings the little Claude back.' : 'The little Claude is back.', isTextDisplayOnly: true }
+      const said = word.slice(4).trim()
+      const isHere = said === 'here' || said.endsWith(' here')
+      const name = isHere ? said.slice(0, -4).trim() : said
+      const id = findPet(name)
+      if (id === null) {
+        const who = shownPet(await read($, companion))
+        const now = who === CLAUDE ? 'The little Claude is here now.' : `${titleOf(who)} is here now.`
+        return { text: `${name === '' ? '' : `There is no "${name}". `}${now}\nPick one: /desk-buddy pet and a name: ${petNames()}.\nAdd "here" for this chat only.`, isTextDisplayOnly: true }
+      }
+      await update($, companion, (old): Companion => (isHere ? { ...old, here: id } : { id, here: null }))
+      const isKept = isHere || (await $.store.set('pet', id).then(() => true, () => false))
+      const hello = id === CLAUDE ? 'The little Claude is back.' : `${titleOf(id)} is here. /desk-buddy pet claude brings the little Claude back.`
+      return { text: `${hello}${isHere ? ' In this chat only.' : isKept ? '' : ' It could not be saved, so new chats will not know.'}`, isTextDisplayOnly: true }
     }
     if (word === 'choose') {
       await update($, outlook, (old): Outlook => ({ ...old, isChoosing: true, trying: null }))
@@ -209,10 +225,10 @@ export const register: Register = on => {
       if (!isHere) await $.store.set('outlook', choice)
       return { text: `${describe(choice)}${isHere ? ' In this chat only.' : ''}`, isTextDisplayOnly: true }
     }
-    if (!isScene(word)) return { text: `${describe(now)}\nPick by clicking: /desk-buddy choose.\nPlaces: /desk-buddy place meadow, beach, sea, open, mountains, desert, snowy, north, south, mix or off.\nTime: /desk-buddy time morning, day, evening, night, own or clock.\nWeather: /desk-buddy weather clear, rain, storm or auto.\nAdd "here" for this chat only. Actions: ${SCENES.join(', ')}.`, isTextDisplayOnly: true }
+    if (!isScene(word)) return { text: `${describe(now)}\nPick by clicking: /desk-buddy choose.\nPlaces: /desk-buddy place meadow, beach, sea, open, mountains, desert, snowy, north, south, mix or off.\nTime: /desk-buddy time morning, day, evening, night, own or clock.\nWeather: /desk-buddy weather clear, rain, storm or auto.\nCharacter: /desk-buddy pet ${petNames().replaceAll(', ', ' or ')}.\nAdd "here" for this chat only. Actions: ${SCENES.join(', ')}.`, isTextDisplayOnly: true }
     await show($, word, true)
     if (!isTurn) settle($)
-    return { text: (await read($, companion)).id === 'momo' ? ALT[word].replace('Claude', 'Momo') : ALT[word], isTextDisplayOnly: true }
+    return { text: ALT[word].replace('Claude', titleOf(shownPet(await read($, companion)))), isTextDisplayOnly: true }
   })
 
   on('turn.start', async ($, e, next) => {
@@ -244,9 +260,9 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // A character that cannot be drawn makes room for the little Claude.
+  // A character that cannot be drawn makes room for the little Claude, in this chat.
   on('ui.fault', async ($, e, next) => {
-    if (e.element === 'momo') await update($, companion, (): Companion => ({ id: 'claude' }))
+    if (e.element === 'momo') await update($, companion, (old): Companion => ({ ...old, here: CLAUDE }))
     return next(e)
   })
 
@@ -258,8 +274,9 @@ export const register: Register = on => {
     const seen = await read($, outlook)
     const choice = current(seen)
     const now = isScene(scene) ? scene : 'idle'
-    const isMomo = (await read($, companion)).id === 'momo'
-    const alt = isMomo ? ALT[now].replace('Claude', 'Momo') : ALT[now]
+    const who = shownPet(await read($, companion))
+    const isMomo = who === 'momo'
+    const alt = isMomo ? ALT[now].replace('Claude', titleOf(who)) : ALT[now]
     // A browser tab on a cloud session calls itself the desktop, and cannot fetch
     // the live drawing: it gets clips as well.
     const isCloud = (await $.env.get('CLAUDE_CODE_REMOTE').catch(() => undefined)) === 'true'
@@ -325,13 +342,11 @@ const isEditor = e.surface === 'vscode'
     let film: Film | null = (isMomo ? petFilms : films).get(e.surface) ?? null
     if (isMomo) want.look = null // the places behind him come later
     if (film === null || isStale(film, want) || (isMomo && isCrewStale(film as PetFilm, want))) {
-      if (isMomo) {
-        film = shootPet(film as PetFilm | null, want, momo)
-        petFilms.set(e.surface, film as PetFilm)
-      } else {
-        film = shoot(film, want)
-        films.set(e.surface, film)
-      }
+      let pet: PetFilm | null = null
+      // Should a character's clip ever fail, the little Claude steps in.
+      if (isMomo) try { pet = shootPet(film as PetFilm | null, want, momo) } catch { film = null }
+      if (pet !== null) petFilms.set(e.surface, (film = pet))
+      else films.set(e.surface, (film = shoot(film, want)))
       turners.get(e.surface)?.cancel()
       turners.set(e.surface, $.clock.after(film.lastsMs, () => void update($, reel, (old): Reel => ({ ...old, turns: old.turns + 1 }))))
     }
