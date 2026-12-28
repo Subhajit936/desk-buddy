@@ -1,10 +1,13 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Buddy, Choice, Outlook, Reel, Usage } from '../types'
+import type { Buddy, Choice, Companion, Outlook, Reel, Usage } from '../types'
 import { isStale, shoot } from './film'
 import type { Film } from './film'
 import { meters, tone } from './meters'
+import momo from './pets/momo.mjs'
+import { isCrewStale, shootPet } from './pets/reel'
+import type { PetFilm } from './pets/reel'
 import { ALT, SCENES } from './scenes'
 import type { Scene } from './scenes'
 import { FIRST, NAMES, TITLES, describe, isChoice, lookAt, readChoice, sample } from './when'
@@ -12,6 +15,9 @@ import { FIRST, NAMES, TITLES, describe, isChoice, lookAt, readChoice, sample } 
 const buddy = atom({ plugin: 'desk-buddy', key: 'buddy' } as const, { scene: 'idle', isWinter: false, stamp: 0, helpers: 0 })
 const outlook = atom({ plugin: 'desk-buddy', key: 'outlook' } as const, { everywhere: FIRST, here: null, old: null, isChoosing: false, trying: null })
 const current = (o: Outlook): Choice => o.trying ?? o.here ?? o.everywhere
+
+// Who is on show. For now in this chat only, and the little Claude unless told otherwise.
+const companion = atom({ plugin: 'desk-buddy', key: 'companion' } as const, { id: 'claude' })
 
 const NONE: Usage = { now: 0, limits: [], tokens: null, window: null, limitTokens: null, compactAt: null }
 const reel = atom({ plugin: 'desk-buddy', key: 'reel' } as const, { act: null, actStamp: 0, turns: 0 })
@@ -108,6 +114,7 @@ const measure = async ($: EngineInterface, withSize: boolean) => {
 
 // One roll of film for each app that takes pictures, as their widths differ.
 const films = new Map<string, Film>()
+const petFilms = new Map<string, PetFilm>()
 const turners = new Map<string, Timer>()
 
 const ask = ($: EngineInterface, act: 'pet' | 'feed') => update($, reel, (old): Reel => ({ ...old, act, actStamp: old.actStamp + 1 }))
@@ -183,6 +190,12 @@ export const register: Register = on => {
     const word = e.args.trim().toLowerCase()
     const seen = await read($, outlook)
     const now = current(seen)
+    if (word === 'pet' || word.startsWith('pet ')) {
+      const id = word.slice(4).trim()
+      if (id !== 'momo' && id !== 'claude') return { text: 'Try /desk-buddy pet momo, or /desk-buddy pet claude to go back. In this chat only.', isTextDisplayOnly: true }
+      await update($, companion, (): Companion => ({ id }))
+      return { text: id === 'momo' ? 'Momo is here, in this chat only. /desk-buddy pet claude brings the little Claude back.' : 'The little Claude is back.', isTextDisplayOnly: true }
+    }
     if (word === 'choose') {
       await update($, outlook, (old): Outlook => ({ ...old, isChoosing: true, trying: null }))
       return { text: 'Click a place above the message box to try it.', isTextDisplayOnly: true }
@@ -199,7 +212,7 @@ export const register: Register = on => {
     if (!isScene(word)) return { text: `${describe(now)}\nPick by clicking: /desk-buddy choose.\nPlaces: /desk-buddy place meadow, beach, sea, open, mountains, desert, snowy, north, south, mix or off.\nTime: /desk-buddy time morning, day, evening, night, own or clock.\nWeather: /desk-buddy weather clear, rain, storm or auto.\nAdd "here" for this chat only. Actions: ${SCENES.join(', ')}.`, isTextDisplayOnly: true }
     await show($, word, true)
     if (!isTurn) settle($)
-    return { text: ALT[word], isTextDisplayOnly: true }
+    return { text: (await read($, companion)).id === 'momo' ? ALT[word].replace('Claude', 'Momo') : ALT[word], isTextDisplayOnly: true }
   })
 
   on('turn.start', async ($, e, next) => {
@@ -231,6 +244,12 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // A character that cannot be drawn makes room for the little Claude.
+  on('ui.fault', async ($, e, next) => {
+    if (e.element === 'momo') await update($, companion, (): Companion => ({ id: 'claude' }))
+    return next(e)
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     // The terminal's cells are too coarse, and a survey owns the band while it is up.
     if (e.surface === 'terminal' || e.props.hasSurvey) return next(e)
@@ -239,6 +258,8 @@ export const register: Register = on => {
     const seen = await read($, outlook)
     const choice = current(seen)
     const now = isScene(scene) ? scene : 'idle'
+    const isMomo = (await read($, companion)).id === 'momo'
+    const alt = isMomo ? ALT[now].replace('Claude', 'Momo') : ALT[now]
     // A browser tab on a cloud session calls itself the desktop, and cannot fetch
     // the live drawing: it gets clips as well.
     const isCloud = (await $.env.get('CLAUDE_CODE_REMOTE').catch(() => undefined)) === 'true'
@@ -253,12 +274,14 @@ export const register: Register = on => {
           {seen.isChoosing && picker($, { Box, Button, Text }, seen)}
           <Box mono width="100%" height={ROWS}>
             <Box width={list.length > 0 ? (isNarrow ? '80%' : '82%') : '100%'} height={ROWS}>
-              {(choice.place !== 'off' || (seen.old !== null && seen.old.choice.place !== 'off')) && Array.from({ length: strips }, (_, strip) => (
+              {!isMomo && (choice.place !== 'off' || (seen.old !== null && seen.old.choice.place !== 'off')) && Array.from({ length: strips }, (_, strip) => (
                 <Box key={`land-${strip}-${strips}`} position="absolute" top={0} left={0} width="100%" height={ROWS}>
                   <Client key={`scenery-${strip}-${strips}`} module="./scenery.tsx" width="100%" height={ROWS} props={{ strip, strips, choice, old: seen.old, isBusy: now !== 'idle', ratio: RATIO }} />
                 </Box>
               ))}
-              <Client key="pet" module="./pet.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, isWinter, ratio: RATIO, helpers, choice, old: seen.old }} />
+              {isMomo
+                ? <Client key="momo" module="./momo.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, ratio: RATIO, helpers }} />
+                : <Client key="pet" module="./pet.tsx" width="100%" height={ROWS} props={{ scene: now, stamp, isWinter, ratio: RATIO, helpers, choice, old: seen.old }} />}
               {list.map(m => (
                 <Box position="absolute" top={0.15} right={0.5} display="none" hover={{ scope: `meter-${m.id}`, display: 'flex' }} flexDirection="column" paddingX={1.2} paddingY={0.3} backgroundColor="#33312E">
                   {m.lines.map((line, i) => (
@@ -299,10 +322,16 @@ const isEditor = e.surface === 'vscode'
     const W = Math.max(200, Math.min(1100, isEditor ? Math.round((columns * part * COLUMN_PX) / 40) * 40 : Math.floor((columns * part * APP_COLUMN_PX) / 20) * 20))
     const at = await $.clock.now()
     const want = { scene: now, stamp, isWinter, W, now: at, act, actStamp, look: lookAt(choice, at), helpers }
-    let film = films.get(e.surface) ?? null
-    if (film === null || isStale(film, want)) {
-      film = shoot(film, want)
-      films.set(e.surface, film)
+    let film: Film | null = (isMomo ? petFilms : films).get(e.surface) ?? null
+    if (isMomo) want.look = null // the places behind him come later
+    if (film === null || isStale(film, want) || (isMomo && isCrewStale(film as PetFilm, want))) {
+      if (isMomo) {
+        film = shootPet(film as PetFilm | null, want, momo)
+        petFilms.set(e.surface, film as PetFilm)
+      } else {
+        film = shoot(film, want)
+        films.set(e.surface, film)
+      }
       turners.get(e.surface)?.cancel()
       turners.set(e.surface, $.clock.after(film.lastsMs, () => void update($, reel, (old): Reel => ({ ...old, turns: old.turns + 1 }))))
     }
@@ -310,7 +339,7 @@ const isEditor = e.surface === 'vscode'
     const figure = (percent: number | null) => <Text wrap="clip" color={percent !== null && percent >= 90 ? tone(percent) : undefined}>{percent === null ? '--' : `${Math.round(percent)}%`}</Text>
     // VS Code fits a picture to its room and plays it by itself. The others put a
     // moving one in a frame of its own, 300 pixels wide unless told otherwise.
-    const stage = isEditor ? <Svg source={film.svg} alt={ALT[now]} /> : <Svg source={film.svg} alt={ALT[now]} isInteractive width={W} height={film.H} />
+    const stage = isEditor ? <Svg source={film.svg} alt={alt} /> : <Svg source={film.svg} alt={alt} isInteractive width={W} height={film.H} />
     const buttons = [
       <Button key="pet" label="Pet" plain dimColor onPress={async () => { await ask($, 'pet') }} />,
       <Button key="feed" label="Feed" plain dimColor onPress={async () => { await ask($, 'feed') }} />,

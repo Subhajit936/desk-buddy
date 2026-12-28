@@ -2,6 +2,8 @@ export type Buddy = { scene: string; isWinter: boolean; stamp: number; helpers: 
 // Which place, hour and weather to show: for every chat, for this one only, and what it was just before.
 export type Choice = { place: string; time: string; weather: string }
 export type Outlook = { everywhere: Choice; here: Choice | null; old: { choice: Choice; until: number } | null; isChoosing: boolean; trying: Choice | null }
+// Who is on show above the message box.
+export type Companion = { id: string }
 // What a button last asked of him, and how many clips have run out.
 export type Reel = { act: 'pet' | 'feed' | null; actStamp: number; turns: number }
 export type Usage = {
@@ -15,6 +17,6 @@ export type Usage = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'desk-buddy': { buddy: Buddy; usage: Usage; reel: Reel; outlook: Outlook }
+    'desk-buddy': { buddy: Buddy; usage: Usage; reel: Reel; outlook: Outlook; companion: Companion }
   }
 }
